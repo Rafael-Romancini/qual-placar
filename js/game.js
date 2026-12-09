@@ -906,6 +906,7 @@
 
     els.btnNextAction.addEventListener('click', () => {
       Sound.click();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       loadFreeMode(true);
     });
 
