@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Qual Placar? — Adivinhe o Placar de Jogos Históricos</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚽</text></svg>" />
+  <meta name="description" content="Jogo diário e modo livre de adivinhar o placar de partidas reais do futebol brasileiro e mundial, com feedback estilo Termo, dicas progressivas e ranking de dificuldade." />
+  <meta property="og:title" content="⚽ Qual Placar? — Adivinhe o Placar de Jogos Reais" />
+  <meta property="og:description" content="Desafio diário igual para todos + Modo Livre com Brasileirão, Copa do Brasil, Libertadores, Champions e Copa do Mundo!" />
+  <meta property="og:type" content="website" />
+  <meta name="theme-color" content="#070d12" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <!-- Cabeçalho -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">⚽</span>
+        <div class="brand-text">
+          <h1>QUAL PLACAR<span class="accent">?</span></h1>
+          <span class="brand-subtitle" id="header-subtitle">Desafio Diário</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-sound" class="icon-btn" type="button" title="Ativar/Desativar sons" aria-label="Alternar som">
+          <span id="sound-icon">🔊</span>
+        </button>
+        <button id="btn-stats" class="icon-btn" type="button" title="Estatísticas" aria-label="Ver estatísticas">
+          📊
+        </button>
+        <button id="btn-help" class="icon-btn" type="button" title="Como jogar" aria-label="Como jogar">
+          ❓
+        </button>
+      </div>
+    </header>
+
+    <!-- Seletor de Modo -->
+    <nav class="mode-switcher" aria-label="Modo de jogo">
+      <button id="tab-daily" class="mode-tab active" type="button" data-mode="daily">
+        <span class="tab-dot"></span>
+        Desafio Diário
+      </button>
+      <button id="tab-free" class="mode-tab" type="button" data-mode="free">
+        Modo Livre
+        <span id="free-streak-pill" class="streak-pill" title="Sequência no Modo Livre">🔥 0</span>
+        <span id="free-points-pill" class="points-pill" title="Pontuação no Modo Livre">⭐ 0</span>
+      </button>
+    </nav>
+
+    <!-- Filtros (somente no Modo Livre) -->
+    <section id="category-bar" class="category-bar hidden" aria-label="Filtrar campeonato">
+      <button class="chip active" type="button" data-category="all">Todos</button>
+      <button class="chip" type="button" data-category="brasil">Brasileirão</button>
+      <button class="chip" type="button" data-category="copabr">Copa do Brasil</button>
+      <button class="chip" type="button" data-category="libertadores">Libertadores</button>
+      <button class="chip" type="button" data-category="champions">Champions</button>
+      <button class="chip" type="button" data-category="copa">Copa do Mundo</button>
+    </section>
+
+    <!-- Conteúdo Principal -->
+    <main class="main-content">
+      <!-- Placar do Estádio -->
+      <section class="scoreboard-card" aria-label="Informações da partida">
+        <div id="loading-overlay" class="loading-overlay hidden" aria-live="polite">
+          <div class="spinner" aria-hidden="true"></div>
+          <span>Buscando partidas reais na API...</span>
+        </div>
+
+        <div class="match-meta">
+          <span id="match-competition" class="meta-badge">Carregando...</span>
+          <span id="match-year-stage" class="meta-stage"></span>
+          <span id="data-source-pill" class="source-pill hidden"></span>
+        </div>
+
+        <div id="difficulty-row" class="difficulty-row hidden">
+          <span id="difficulty-badge" class="difficulty-badge"></span>
+          <span id="difficulty-reason" class="difficulty-reason"></span>
+        </div>
+
+        <div id="match-note" class="match-note hidden"></div>
+
+        <div class="teams-row">
+          <div class="team-block team-home">
+            <div id="home-crest" class="team-crest" aria-hidden="true">---</div>
+            <h2 id="home-name" class="team-name">Mandante</h2>
+          </div>
+
+          <div class="score-center">
+            <div class="big-score" id="big-score">
+              <span id="reveal-home" class="score-digit">?</span>
+              <span class="score-sep">×</span>
+              <span id="reveal-away" class="score-digit">?</span>
+            </div>
+            <span id="attempts-counter" class="attempts-counter">Tentativa 1 de 5</span>
+          </div>
+
+          <div class="team-block team-away">
+            <div id="away-crest" class="team-crest" aria-hidden="true">---</div>
+            <h2 id="away-name" class="team-name">Visitante</h2>
+          </div>
+        </div>
+      </section>
+
+      <!-- Controles de Palpite -->
+      <section id="input-panel" class="input-panel" aria-label="Enviar palpite">
+        <div class="score-inputs">
+          <div class="stepper">
+            <label for="input-home" id="label-home" class="stepper-label">Mandante</label>
+            <div class="stepper-controls">
+              <button type="button" class="step-btn" data-target="home" data-delta="-1" aria-label="Diminuir gols do mandante">−</button>
+              <input id="input-home" class="score-input" type="number" min="0" max="15" value="0" inputmode="numeric" />
+              <button type="button" class="step-btn" data-target="home" data-delta="1" aria-label="Aumentar gols do mandante">+</button>
+            </div>
+          </div>
+
+          <span class="input-versus" aria-hidden="true">×</span>
+
+          <div class="stepper">
+            <label for="input-away" id="label-away" class="stepper-label">Visitante</label>
+            <div class="stepper-controls">
+              <button type="button" class="step-btn" data-target="away" data-delta="-1" aria-label="Diminuir gols do visitante">−</button>
+              <input id="input-away" class="score-input" type="number" min="0" max="15" value="0" inputmode="numeric" />
+              <button type="button" class="step-btn" data-target="away" data-delta="1" aria-label="Aumentar gols do visitante">+</button>
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-submit" class="btn-primary" type="button">
+          Chutar Placar ⚽
+        </button>
+      </section>
+
+      <!-- Grade de Tentativas (Estilo Termo) -->
+      <section class="attempts-section" aria-label="Histórico de tentativas">
+        <div class="section-header">
+          <h3>Tentativas</h3>
+          <div class="mini-legend">
+            <span class="legend-item"><i class="dot dot-exact"></i>Exato</span>
+            <span class="legend-item"><i class="dot dot-close"></i>±1 gol</span>
+            <span class="legend-item"><i class="dot dot-far"></i>Longe</span>
+          </div>
+        </div>
+        <div id="attempts-grid" class="attempts-grid"></div>
+      </section>
+
+      <!-- Painel de Dicas Progressivas -->
+      <section class="hints-section" aria-label="Dicas da partida">
+        <div class="section-header">
+          <h3>Dicas Progressivas</h3>
+          <span id="hints-progress" class="hints-progress">0/4 desbloqueadas</span>
+        </div>
+        <div id="hints-list" class="hints-list"></div>
+      </section>
+
+      <!-- Card de Resultado Final -->
+      <section id="result-card" class="result-card hidden" aria-live="polite">
+        <div id="result-banner" class="result-banner"></div>
+        <p id="result-fact" class="result-fact"></p>
+
+        <div class="scorers-grid">
+          <div class="scorers-col">
+            <h4 id="scorers-home-title">Mandante</h4>
+            <ul id="scorers-home-list" class="scorers-list"></ul>
+          </div>
+          <div class="scorers-col">
+            <h4 id="scorers-away-title">Visitante</h4>
+            <ul id="scorers-away-list" class="scorers-list"></ul>
+          </div>
+        </div>
+
+        <div id="daily-countdown" class="daily-countdown hidden">
+          Próximo Desafio Diário em <strong id="countdown-timer">--:--:--</strong>
+        </div>
+
+        <div class="result-actions">
+          <button id="btn-share" class="btn-primary" type="button">
+            Compartilhar Resultado 📋
+          </button>
+          <button id="btn-next-action" class="btn-secondary" type="button">
+            Jogar Modo Livre 🎲
+          </button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: Como Jogar -->
+  <div id="modal-help" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="help-title">Como Jogar</h2>
+        <button class="modal-close" type="button" data-close-modal="modal-help" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <p>Descubra o <strong>placar exato</strong> de uma partida histórica de futebol em até <strong>5 tentativas</strong>.</p>
+
+        <div class="help-examples">
+          <div class="help-row">
+            <span class="tile tile-exact">3</span>
+            <div>
+              <strong>Verde (Exato)</strong>
+              <p>Você acertou exatamente os gols desse time.</p>
+            </div>
+          </div>
+          <div class="help-row">
+            <span class="tile tile-close">2 ▲</span>
+            <div>
+              <strong>Amarelo (Na trave!)</strong>
+              <p>Errou por apenas <strong>1 gol</strong>. A seta indica se o placar real é maior (▲) ou menor (▼).</p>
+            </div>
+          </div>
+          <div class="help-row">
+            <span class="tile tile-far">0 ▲</span>
+            <div>
+              <strong>Cinza (Longe)</strong>
+              <p>Diferença de 2 ou mais gols. Siga a seta (▲ ou ▼) para ajustar.</p>
+            </div>
+          </div>
+        </div>
+
+        <p class="help-note">
+          <strong>Dicas progressivas:</strong> a cada palpite errado, uma nova dica da partida é revelada (estádio, total de gols e artilheiros).
+        </p>
+        <p class="help-note">
+          <strong>Dois modos:</strong> jogue o <em>Desafio Diário</em> (igual para todo mundo no dia) ou treine sem limites no <em>Modo Livre</em>.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Estatísticas -->
+  <div id="modal-stats" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="stats-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="stats-title">Estatísticas (Desafio Diário)</h2>
+        <button class="modal-close" type="button" data-close-modal="modal-stats" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="stats-kpis">
+          <div class="kpi">
+            <span id="stat-played" class="kpi-val">0</span>
+            <span class="kpi-label">Jogos</span>
+          </div>
+          <div class="kpi">
+            <span id="stat-winrate" class="kpi-val">0%</span>
+            <span class="kpi-label">Vitórias</span>
+          </div>
+          <div class="kpi">
+            <span id="stat-streak" class="kpi-val">0</span>
+            <span class="kpi-label">Sequência</span>
+          </div>
+          <div class="kpi">
+            <span id="stat-max-streak" class="kpi-val">0</span>
+            <span class="kpi-label">Recorde</span>
+          </div>
+        </div>
+
+        <h3 class="dist-title">Distribuição de Tentativas</h3>
+        <div id="stats-dist" class="stats-dist"></div>
+
+        <div class="stats-footer">
+          <span>Pontuação total: <strong id="stat-total-points">0 pts</strong> • Melhor sequência (Livre): <strong id="stat-free-best">0</strong></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/matches.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

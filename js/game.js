@@ -1,0 +1,927 @@
+(function (global) {
+  'use strict';
+
+  const MAX_ATTEMPTS = 5;
+  const EPOCH_DATE = new Date(2025, 0, 1);
+
+  const { Api, Storage, Sound } = global.QualPlacar;
+
+  // Estado em memória
+  const state = {
+    mode: 'daily', // 'daily' | 'free'
+    category: 'all',
+    currentMatch: null,
+    dataSource: 'espn', // 'espn' | 'offline'
+    guesses: [], // [{ home, away }]
+    status: 'playing', // 'playing' | 'won' | 'lost'
+    isLoading: false,
+    loadToken: 0,
+    dailyNumber: 1,
+    dateKey: '',
+    countdownInterval: null,
+    toastTimeout: null
+  };
+
+  const els = {};
+
+  function cacheDom() {
+    els.headerSubtitle = document.getElementById('header-subtitle');
+    els.btnSound = document.getElementById('btn-sound');
+    els.soundIcon = document.getElementById('sound-icon');
+    els.btnStats = document.getElementById('btn-stats');
+    els.btnHelp = document.getElementById('btn-help');
+
+    els.tabDaily = document.getElementById('tab-daily');
+    els.tabFree = document.getElementById('tab-free');
+    els.freeStreakPill = document.getElementById('free-streak-pill');
+    els.freePointsPill = document.getElementById('free-points-pill');
+    els.categoryBar = document.getElementById('category-bar');
+
+    els.loadingOverlay = document.getElementById('loading-overlay');
+    els.dataSourcePill = document.getElementById('data-source-pill');
+    els.difficultyRow = document.getElementById('difficulty-row');
+    els.difficultyBadge = document.getElementById('difficulty-badge');
+    els.difficultyReason = document.getElementById('difficulty-reason');
+    els.matchCompetition = document.getElementById('match-competition');
+    els.matchYearStage = document.getElementById('match-year-stage');
+    els.matchNote = document.getElementById('match-note');
+    els.homeCrest = document.getElementById('home-crest');
+    els.awayCrest = document.getElementById('away-crest');
+    els.homeName = document.getElementById('home-name');
+    els.awayName = document.getElementById('away-name');
+    els.bigScore = document.getElementById('big-score');
+    els.revealHome = document.getElementById('reveal-home');
+    els.revealAway = document.getElementById('reveal-away');
+    els.attemptsCounter = document.getElementById('attempts-counter');
+
+    els.inputPanel = document.getElementById('input-panel');
+    els.labelHome = document.getElementById('label-home');
+    els.labelAway = document.getElementById('label-away');
+    els.inputHome = document.getElementById('input-home');
+    els.inputAway = document.getElementById('input-away');
+    els.btnSubmit = document.getElementById('btn-submit');
+
+    els.attemptsGrid = document.getElementById('attempts-grid');
+    els.hintsProgress = document.getElementById('hints-progress');
+    els.hintsList = document.getElementById('hints-list');
+
+    els.resultCard = document.getElementById('result-card');
+    els.resultBanner = document.getElementById('result-banner');
+    els.resultFact = document.getElementById('result-fact');
+    els.scorersHomeTitle = document.getElementById('scorers-home-title');
+    els.scorersAwayTitle = document.getElementById('scorers-away-title');
+    els.scorersHomeList = document.getElementById('scorers-home-list');
+    els.scorersAwayList = document.getElementById('scorers-away-list');
+    els.dailyCountdown = document.getElementById('daily-countdown');
+    els.countdownTimer = document.getElementById('countdown-timer');
+    els.btnShare = document.getElementById('btn-share');
+    els.btnNextAction = document.getElementById('btn-next-action');
+
+    els.modalHelp = document.getElementById('modal-help');
+    els.modalStats = document.getElementById('modal-stats');
+    els.statPlayed = document.getElementById('stat-played');
+    els.statWinrate = document.getElementById('stat-winrate');
+    els.statStreak = document.getElementById('stat-streak');
+    els.statMaxStreak = document.getElementById('stat-max-streak');
+    els.statsDist = document.getElementById('stats-dist');
+    els.statTotalPoints = document.getElementById('stat-total-points');
+    els.statFreeBest = document.getElementById('stat-free-best');
+
+    els.toast = document.getElementById('toast');
+    els.confettiCanvas = document.getElementById('confetti-canvas');
+  }
+
+  function setLoading(loading) {
+    state.isLoading = loading;
+    els.loadingOverlay.classList.toggle('hidden', !loading);
+    els.btnSubmit.disabled = loading;
+  }
+
+  // Usa sempre o fuso de Brasília (UTC-3) para que o Desafio Diário vire na mesma hora para todos
+  function getBrasiliaDateParts() {
+    const now = new Date();
+    const brtMs = now.getTime() - (3 * 60 * 60 * 1000);
+    const brt = new Date(brtMs);
+    return {
+      year: brt.getUTCFullYear(),
+      month: brt.getUTCMonth(),
+      day: brt.getUTCDate(),
+      brtMs
+    };
+  }
+
+  function getTodayInfo() {
+    const { year, month, day } = getBrasiliaDateParts();
+    const brtMidnightUtc = Date.UTC(year, month, day);
+    const epochUtc = Date.UTC(2025, 0, 1);
+    const diffDays = Math.floor((brtMidnightUtc - epochUtc) / (1000 * 60 * 60 * 24));
+    const mm = String(month + 1).padStart(2, '0');
+    const dd = String(day).padStart(2, '0');
+    return {
+      dateKey: `${year}-${mm}-${dd}`,
+      dayNumber: Math.max(1, diffDays + 1)
+    };
+  }
+
+  function pickDailyMatch(pool, dayNumber) {
+    // Prefere jogos que tenham artilheiros ou gols para tornar as dicas mais ricas
+    const richPool = pool.filter((m) => (m.homeScore + m.awayScore) > 0);
+    const list = richPool.length >= 10 ? richPool : pool;
+    const idx = ((dayNumber * 13) + 5) % list.length;
+    return list[idx];
+  }
+
+  function pickFreeMatchFromPool(pool) {
+    const freeStats = Storage.getFreeStats();
+    let available = pool.filter((m) => !freeStats.playedIds.includes(m.id));
+
+    if (available.length === 0) {
+      const poolIds = new Set(pool.map((m) => m.id));
+      freeStats.playedIds = freeStats.playedIds.filter((id) => !poolIds.has(id));
+      Storage.saveFreeStats(freeStats);
+      available = pool;
+    }
+
+    if (state.currentMatch && available.length > 1) {
+      available = available.filter((m) => m.id !== state.currentMatch.id);
+    }
+
+    const randomIndex = Math.floor(Math.random() * available.length);
+    return available[randomIndex];
+  }
+
+  // Avaliação de palpite (estilo Termo/Wordle)
+  function evaluateSide(guessVal, actualVal) {
+    const diff = actualVal - guessVal;
+    if (diff === 0) return { status: 'exact', dir: 0 };
+    if (Math.abs(diff) === 1) return { status: 'close', dir: diff > 0 ? 1 : -1 };
+    return { status: 'far', dir: diff > 0 ? 1 : -1 };
+  }
+
+  function evaluateGuess(guess, match) {
+    const home = evaluateSide(guess.home, match.homeScore);
+    const away = evaluateSide(guess.away, match.awayScore);
+    const outcomeHit = Math.sign(guess.home - guess.away) === Math.sign(match.homeScore - match.awayScore);
+    const isWin = home.status === 'exact' && away.status === 'exact';
+    return { home, away, outcomeHit, isWin };
+  }
+
+  // Dicas progressivas
+  function extractScorerNames(match) {
+    const all = [...(match.scorers.home || []), ...(match.scorers.away || [])];
+    const names = [];
+    const seen = new Set();
+
+    all.forEach((entry) => {
+      const clean = entry.replace(/\s*\([^)]*\)/g, '').trim();
+      const isOwnGoal = entry.toLowerCase().includes('contra');
+      const label = isOwnGoal ? `${clean} (contra)` : clean;
+      if (clean && !seen.has(label)) {
+        seen.add(label);
+        names.push(label);
+      }
+    });
+
+    return names;
+  }
+
+  function buildHints(match) {
+    const totalGoals = match.homeScore + match.awayScore;
+    const diff = Math.abs(match.homeScore - match.awayScore);
+    const scorerNames = extractScorerNames(match);
+
+    let totalHint = `Foram marcados ${totalGoals} ${totalGoals === 1 ? 'gol' : 'gols'} na partida`;
+    if (diff === 0) {
+      totalHint += ' (terminou empatada).';
+    } else if (diff === 1) {
+      totalHint += ' (vitória pela diferença mínima de 1 gol).';
+    } else {
+      totalHint += ` (diferença de ${diff} gols no placar).`;
+    }
+
+    let scorersText;
+    if (totalGoals === 0) {
+      scorersText = 'Nenhum gol marcado (placar zerado!).';
+    } else if (scorerNames.length > 0) {
+      scorersText = scorerNames.join(', ') + '.';
+    } else {
+      const winner = match.homeScore > match.awayScore
+        ? `Vitória do mandante (${match.home.name}).`
+        : match.awayScore > match.homeScore
+          ? `Vitória do visitante (${match.away.name}).`
+          : 'A partida terminou empatada.';
+      scorersText = winner;
+    }
+
+    return [
+      {
+        icon: '🏟️',
+        label: 'Estádio:',
+        text: match.stadium,
+        unlockText: 'Desbloqueia após o 1º erro'
+      },
+      {
+        icon: '⚽',
+        label: 'Panorama de gols:',
+        text: totalHint,
+        unlockText: 'Desbloqueia após o 2º erro'
+      },
+      {
+        icon: '👟',
+        label: scorerNames.length > 0 || totalGoals === 0 ? 'Balançaram as redes:' : 'Desfecho:',
+        text: scorersText,
+        unlockText: 'Desbloqueia após o 3º erro'
+      },
+      {
+        icon: '📜',
+        label: 'Contexto do jogo:',
+        text: match.fact,
+        unlockText: 'Desbloqueia após o 4º erro'
+      }
+    ];
+  }
+
+  // Carregamento assíncrono de modos
+  async function loadDailyMode() {
+    const token = ++state.loadToken;
+    state.mode = 'daily';
+    const { dateKey, dayNumber } = getTodayInfo();
+    state.dateKey = dateKey;
+    state.dailyNumber = dayNumber;
+
+    els.tabDaily.classList.add('active');
+    els.tabFree.classList.remove('active');
+    els.categoryBar.classList.add('hidden');
+    els.headerSubtitle.textContent = `Desafio Diário #${dayNumber}`;
+
+    setLoading(true);
+    const { match, source } = await Api.getDailyMatch(dayNumber);
+    if (token !== state.loadToken) return;
+
+    state.dataSource = source;
+    state.currentMatch = match;
+
+    const saved = Storage.getDailyState(dateKey);
+    if (saved && saved.matchId === match.id) {
+      state.guesses = saved.guesses || [];
+      state.status = saved.status || 'playing';
+    } else {
+      state.guesses = [];
+      state.status = 'playing';
+      Storage.saveDailyState({
+        dateKey,
+        matchId: match.id,
+        guesses: [],
+        status: 'playing'
+      });
+    }
+
+    setLoading(false);
+    resetInputs();
+    renderAll();
+  }
+
+  async function loadFreeMode(forceNewMatch) {
+    const token = ++state.loadToken;
+    state.mode = 'free';
+
+    els.tabFree.classList.add('active');
+    els.tabDaily.classList.remove('active');
+    els.categoryBar.classList.remove('hidden');
+    els.headerSubtitle.textContent = 'Modo Livre • Partidas Reais';
+
+    setLoading(true);
+    const { matches, source } = await Api.getMatchesByCategory(state.category);
+    if (token !== state.loadToken) return;
+
+    state.dataSource = source;
+
+    if (forceNewMatch || !state.currentMatch || state.status !== 'playing') {
+      state.currentMatch = pickFreeMatchFromPool(matches);
+      state.guesses = [];
+      state.status = 'playing';
+    }
+
+    setLoading(false);
+    resetInputs();
+    renderAll();
+  }
+
+  function resetInputs() {
+    els.inputHome.value = '0';
+    els.inputAway.value = '0';
+  }
+
+  // Renderização
+  function renderAll() {
+    if (!state.currentMatch) return;
+    renderScoreboard();
+    renderAttempts();
+    renderHints();
+    renderControlsAndResult();
+    renderFreeStreak();
+  }
+
+  function renderCrest(el, team) {
+    el.style.setProperty('--crest-primary', team.primary);
+    el.style.setProperty('--crest-secondary', team.secondary);
+    el.style.setProperty('--crest-text', team.text);
+
+    if (team.logo) {
+      el.classList.add('has-logo');
+      el.innerHTML = '';
+      const img = document.createElement('img');
+      img.src = team.logo;
+      img.alt = team.name;
+      img.loading = 'eager';
+      img.onerror = () => {
+        el.classList.remove('has-logo');
+        el.textContent = team.code;
+      };
+      el.appendChild(img);
+    } else {
+      el.classList.remove('has-logo');
+      el.textContent = team.code;
+    }
+  }
+
+  function renderScoreboard() {
+    const match = state.currentMatch;
+    els.matchCompetition.textContent = match.competition;
+    els.matchYearStage.textContent = match.dateBR
+      ? `${match.stage}`
+      : `${match.year} • ${match.stage}`;
+
+    els.dataSourcePill.classList.remove('hidden', 'live');
+    if (state.dataSource === 'espn') {
+      els.dataSourcePill.textContent = '🌐 ESPN API';
+      els.dataSourcePill.title = 'Partidas carregadas ao vivo da ESPN';
+      els.dataSourcePill.style.cursor = 'default';
+      els.dataSourcePill.classList.add('live');
+    } else {
+      els.dataSourcePill.textContent = '📦 Offline (clique p/ tentar)';
+      els.dataSourcePill.title = 'Clique para tentar conectar novamente à API';
+      els.dataSourcePill.style.cursor = 'pointer';
+    }
+
+    const diff = match.difficulty || Api.computeDifficulty(match);
+    match.difficulty = diff;
+    els.difficultyRow.classList.remove('hidden');
+    els.difficultyBadge.className = `difficulty-badge tier-${diff.tier}`;
+    els.difficultyBadge.textContent = `${diff.icon} ${diff.label} • ${diff.basePoints} pts`;
+    els.difficultyReason.textContent = diff.reason;
+
+    if (match.note) {
+      els.matchNote.textContent = `⏱️ ${match.note}`;
+      els.matchNote.classList.remove('hidden');
+    } else {
+      els.matchNote.classList.add('hidden');
+    }
+
+    renderCrest(els.homeCrest, match.home);
+    renderCrest(els.awayCrest, match.away);
+    els.homeName.textContent = match.home.name;
+    els.awayName.textContent = match.away.name;
+    els.labelHome.textContent = match.home.name;
+    els.labelAway.textContent = match.away.name;
+
+    els.bigScore.classList.remove('revealed-win', 'revealed-loss');
+    if (state.status === 'playing') {
+      els.revealHome.textContent = '?';
+      els.revealAway.textContent = '?';
+      const currentAttempt = Math.min(state.guesses.length + 1, MAX_ATTEMPTS);
+      els.attemptsCounter.textContent = `Tentativa ${currentAttempt} de ${MAX_ATTEMPTS}`;
+    } else {
+      els.revealHome.textContent = String(match.homeScore);
+      els.revealAway.textContent = String(match.awayScore);
+      els.bigScore.classList.add(state.status === 'won' ? 'revealed-win' : 'revealed-loss');
+      els.attemptsCounter.textContent = state.status === 'won'
+        ? `Acertou em ${state.guesses.length}/${MAX_ATTEMPTS}!`
+        : 'Fim de jogo';
+    }
+  }
+
+  function createTileHtml(value, evalObj) {
+    const arrow = evalObj.dir === 1 ? '▲' : evalObj.dir === -1 ? '▼' : '';
+    const arrowSpan = arrow ? `<span class="tile-arrow">${arrow}</span>` : '';
+    return `<div class="tile tile-${evalObj.status}">${value}${arrowSpan}</div>`;
+  }
+
+  function renderAttempts() {
+    const match = state.currentMatch;
+    const rows = [];
+
+    for (let i = 0; i < MAX_ATTEMPTS; i++) {
+      const guess = state.guesses[i];
+      if (guess) {
+        const res = evaluateGuess(guess, match);
+        const outcomeClass = res.outcomeHit ? 'outcome-hit' : 'outcome-miss';
+        const outcomeText = res.isWin
+          ? '⚽ Na mosca!'
+          : res.outcomeHit
+            ? '✓ Resultado'
+            : '✗ Resultado';
+
+        rows.push(`
+          <div class="attempt-row filled">
+            <span class="attempt-index">#${i + 1}</span>
+            ${createTileHtml(guess.home, res.home)}
+            <span class="attempt-sep">×</span>
+            ${createTileHtml(guess.away, res.away)}
+            <span class="outcome-pill ${outcomeClass}">${outcomeText}</span>
+          </div>
+        `);
+      } else {
+        rows.push(`
+          <div class="attempt-row">
+            <span class="attempt-index">#${i + 1}</span>
+            <div class="tile tile-empty">—</div>
+            <span class="attempt-sep">×</span>
+            <div class="tile tile-empty">—</div>
+            <span class="outcome-pill outcome-empty">•••</span>
+          </div>
+        `);
+      }
+    }
+
+    els.attemptsGrid.innerHTML = rows.join('');
+  }
+
+  function renderHints() {
+    const match = state.currentMatch;
+    const hints = buildHints(match);
+    const wrongGuesses = state.guesses.filter(
+      (g) => !(g.home === match.homeScore && g.away === match.awayScore)
+    ).length;
+
+    const unlockedCount = state.status !== 'playing'
+      ? hints.length
+      : Math.min(wrongGuesses, hints.length);
+
+    els.hintsProgress.textContent = `${unlockedCount}/${hints.length} desbloqueadas`;
+
+    els.hintsList.innerHTML = hints.map((hint, idx) => {
+      const unlocked = idx < unlockedCount;
+      if (unlocked) {
+        return `
+          <div class="hint-item unlocked">
+            <span class="hint-icon">${hint.icon}</span>
+            <div>
+              <span class="hint-label">${hint.label}</span>
+              <span>${hint.text}</span>
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <div class="hint-item locked">
+          <span class="hint-icon">🔒</span>
+          <div>${hint.unlockText}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function calculateEarnedPoints(match, attemptsUsed) {
+    const diff = match.difficulty || Api.computeDifficulty(match);
+    const multipliers = [1.5, 1.25, 1.0, 0.85, 0.7];
+    const mult = multipliers[Math.min(Math.max(attemptsUsed - 1, 0), multipliers.length - 1)];
+    return Math.round(diff.basePoints * mult);
+  }
+
+  function renderControlsAndResult() {
+    stopCountdown();
+
+    if (state.status === 'playing') {
+      els.inputPanel.classList.remove('hidden');
+      els.resultCard.classList.add('hidden');
+      return;
+    }
+
+    const match = state.currentMatch;
+    els.inputPanel.classList.add('hidden');
+    els.resultCard.classList.remove('hidden');
+
+    if (state.status === 'won') {
+      const earned = calculateEarnedPoints(match, state.guesses.length);
+      els.resultBanner.className = 'result-banner win';
+      els.resultBanner.textContent = `🏆 Golaço! Cravou ${match.homeScore} × ${match.awayScore} em ${state.guesses.length}/${MAX_ATTEMPTS} (+${earned} pts)`;
+    } else {
+      els.resultBanner.className = 'result-banner loss';
+      els.resultBanner.textContent = `⏱️ Apito final! O placar foi ${match.home.name} ${match.homeScore} × ${match.awayScore} ${match.away.name}`;
+    }
+
+    els.resultFact.textContent = match.fact;
+
+    els.scorersHomeTitle.textContent = `${match.home.name} (${match.homeScore})`;
+    els.scorersAwayTitle.textContent = `${match.away.name} (${match.awayScore})`;
+
+    els.scorersHomeList.innerHTML = match.scorers.home.length
+      ? match.scorers.home.map((s) => `<li>⚽ ${s}</li>`).join('')
+      : `<li class="no-goals">${match.homeScore === 0 ? 'Sem gols' : 'Artilheiros indisponíveis'}</li>`;
+
+    els.scorersAwayList.innerHTML = match.scorers.away.length
+      ? match.scorers.away.map((s) => `<li>⚽ ${s}</li>`).join('')
+      : `<li class="no-goals">${match.awayScore === 0 ? 'Sem gols' : 'Artilheiros indisponíveis'}</li>`;
+
+    if (state.mode === 'daily') {
+      els.dailyCountdown.classList.remove('hidden');
+      startCountdown();
+      els.btnNextAction.textContent = 'Jogar Modo Livre 🎲';
+    } else {
+      els.dailyCountdown.classList.add('hidden');
+      els.btnNextAction.textContent = 'Próxima Partida ⚽';
+    }
+  }
+
+  function renderFreeStreak() {
+    const freeStats = Storage.getFreeStats();
+    els.freeStreakPill.textContent = `🔥 ${freeStats.streak}`;
+    if (els.freePointsPill) {
+      els.freePointsPill.textContent = `⭐ ${(freeStats.totalPoints || 0).toLocaleString('pt-BR')}`;
+    }
+  }
+
+  // Submissão de palpite
+  function clampScore(val) {
+    const n = parseInt(val, 10);
+    if (Number.isNaN(n) || n < 0) return 0;
+    if (n > 15) return 15;
+    return n;
+  }
+
+  function submitGuess() {
+    if (state.status !== 'playing' || state.isLoading || !state.currentMatch) return;
+
+    const home = clampScore(els.inputHome.value);
+    const away = clampScore(els.inputAway.value);
+    els.inputHome.value = String(home);
+    els.inputAway.value = String(away);
+
+    const duplicate = state.guesses.some((g) => g.home === home && g.away === away);
+    if (duplicate) {
+      showToast('Você já chutou esse placar!');
+      Sound.miss();
+      return;
+    }
+
+    const match = state.currentMatch;
+    const guess = { home, away };
+    state.guesses.push(guess);
+
+    const result = evaluateGuess(guess, match);
+
+    if (result.isWin) {
+      state.status = 'won';
+      Sound.win();
+      launchConfetti();
+      onMatchFinished(true);
+    } else if (state.guesses.length >= MAX_ATTEMPTS) {
+      state.status = 'lost';
+      Sound.lose();
+      onMatchFinished(false);
+    } else {
+      if (result.home.status === 'exact' || result.away.status === 'exact' ||
+          result.home.status === 'close' || result.away.status === 'close') {
+        Sound.partial();
+      } else {
+        Sound.miss();
+      }
+      showToast('Nova dica desbloqueada! 💡');
+    }
+
+    if (state.mode === 'daily') {
+      Storage.saveDailyState({
+        dateKey: state.dateKey,
+        matchId: match.id,
+        guesses: state.guesses,
+        status: state.status
+      });
+    }
+
+    renderAll();
+  }
+
+  function onMatchFinished(won) {
+    const earned = won ? calculateEarnedPoints(state.currentMatch, state.guesses.length) : 0;
+
+    if (state.mode === 'daily') {
+      Storage.recordDailyResult(state.dateKey, won, state.guesses.length, earned);
+    } else {
+      const freeStats = Storage.getFreeStats();
+      if (!freeStats.playedIds.includes(state.currentMatch.id)) {
+        freeStats.playedIds.push(state.currentMatch.id);
+      }
+      if (won) {
+        freeStats.streak += 1;
+        freeStats.totalPoints = (freeStats.totalPoints || 0) + earned;
+        if (freeStats.streak > freeStats.bestStreak) {
+          freeStats.bestStreak = freeStats.streak;
+        }
+      } else {
+        freeStats.streak = 0;
+      }
+      Storage.saveFreeStats(freeStats);
+    }
+  }
+
+  // Compartilhamento estilo Termo/Wordle
+  function tileToEmoji(evalObj) {
+    const base = evalObj.status === 'exact' ? '🟩' : evalObj.status === 'close' ? '🟨' : '⬛';
+    const arrow = evalObj.dir === 1 ? '▲' : evalObj.dir === -1 ? '▼' : '';
+    return base + arrow;
+  }
+
+  function buildShareText() {
+    const match = state.currentMatch;
+    const diff = match.difficulty || Api.computeDifficulty(match);
+    const scoreLine = state.status === 'won' ? `${state.guesses.length}/${MAX_ATTEMPTS}` : `X/${MAX_ATTEMPTS}`;
+    const ptsText = state.status === 'won' ? ` • +${calculateEarnedPoints(match, state.guesses.length)} pts` : '';
+    const title = state.mode === 'daily'
+      ? `⚽ Qual Placar? #${state.dailyNumber} (${scoreLine})${ptsText}`
+      : `⚽ Qual Placar? — Modo Livre (${scoreLine})${ptsText}`;
+
+    const matchInfo = `${match.home.name} × ${match.away.name} (${match.competition} ${match.year}) • ${diff.icon} ${diff.label}`;
+    const gridLines = state.guesses.map((g) => {
+      const res = evaluateGuess(g, match);
+      const outcome = res.outcomeHit ? '✅' : '❌';
+      return `${tileToEmoji(res.home)} ${tileToEmoji(res.away)} ${outcome}`;
+    });
+
+    const lines = [title, matchInfo, '', ...gridLines];
+    if (window.location.protocol.startsWith('http') &&
+        window.location.hostname !== 'localhost' &&
+        window.location.hostname !== '127.0.0.1') {
+      lines.push('', `Jogue também: ${window.location.origin}${window.location.pathname}`);
+    }
+    return lines.join('\n');
+  }
+
+  function shareResult() {
+    const text = buildShareText();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(() => showToast('Resultado copiado! 📋'))
+        .catch(() => fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      showToast('Resultado copiado! 📋');
+    } catch (_) {
+      showToast('Não foi possível copiar automaticamente.');
+    }
+    document.body.removeChild(ta);
+  }
+
+  function updateCountdown() {
+    const { year, month, day, brtMs } = getBrasiliaDateParts();
+    const nextBrtMidnight = Date.UTC(year, month, day + 1);
+    const diff = Math.max(0, nextBrtMidnight - brtMs);
+    const h = String(Math.floor(diff / 3600000)).padStart(2, '0');
+    const m = String(Math.floor((diff % 3600000) / 60000)).padStart(2, '0');
+    const s = String(Math.floor((diff % 60000) / 1000)).padStart(2, '0');
+    els.countdownTimer.textContent = `${h}:${m}:${s}`;
+  }
+
+  function startCountdown() {
+    updateCountdown();
+    state.countdownInterval = window.setInterval(updateCountdown, 1000);
+  }
+
+  function stopCountdown() {
+    if (state.countdownInterval) {
+      window.clearInterval(state.countdownInterval);
+      state.countdownInterval = null;
+    }
+  }
+
+  function renderStatsModal() {
+    const stats = Storage.getDailyStats();
+    const freeStats = Storage.getFreeStats();
+    const winRate = stats.played > 0 ? Math.round((stats.won / stats.played) * 100) : 0;
+
+    els.statPlayed.textContent = String(stats.played);
+    els.statWinrate.textContent = `${winRate}%`;
+    els.statStreak.textContent = String(stats.currentStreak);
+    els.statMaxStreak.textContent = String(stats.maxStreak);
+    const combinedPoints = (stats.totalPoints || 0) + (freeStats.totalPoints || 0);
+    els.statTotalPoints.textContent = `${combinedPoints.toLocaleString('pt-BR')} pts`;
+    els.statFreeBest.textContent = String(freeStats.bestStreak);
+
+    const maxVal = Math.max(1, ...stats.distribution);
+    els.statsDist.innerHTML = stats.distribution.map((count, idx) => {
+      const pct = count > 0 ? Math.max(12, Math.round((count / maxVal) * 100)) : 8;
+      const zeroClass = count === 0 ? 'zero' : '';
+      return `
+        <div class="dist-row">
+          <span>${idx + 1}</span>
+          <div class="dist-bar-wrap">
+            <div class="dist-bar ${zeroClass}" style="width: ${pct}%">${count}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openModal(modalEl) {
+    modalEl.classList.remove('hidden');
+  }
+
+  function closeModal(modalEl) {
+    modalEl.classList.add('hidden');
+  }
+
+  function showToast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.add('show');
+    if (state.toastTimeout) {
+      window.clearTimeout(state.toastTimeout);
+    }
+    state.toastTimeout = window.setTimeout(() => {
+      els.toast.classList.remove('show');
+    }, 2400);
+  }
+
+  function launchConfetti() {
+    const canvas = els.confettiCanvas;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    const colors = ['#10b981', '#fbbf24', '#38bdf8', '#f8fafc', '#f43f5e'];
+    const particles = Array.from({ length: 85 }, () => ({
+      x: canvas.width * (0.2 + Math.random() * 0.6),
+      y: canvas.height * 0.25,
+      vx: (Math.random() - 0.5) * 9,
+      vy: -(Math.random() * 8 + 4),
+      size: Math.random() * 6 + 4,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.2,
+      life: 1
+    }));
+
+    function frame() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      let alive = false;
+
+      particles.forEach((p) => {
+        if (p.life <= 0) return;
+        alive = true;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.28;
+        p.rot += p.vrot;
+        p.life -= 0.012;
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.65);
+        ctx.restore();
+      });
+
+      if (alive) {
+        window.requestAnimationFrame(frame);
+      } else {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    }
+
+    window.requestAnimationFrame(frame);
+  }
+
+  function bindEvents() {
+    const prefs = Storage.getPrefs();
+    Sound.setEnabled(prefs.soundEnabled);
+    els.soundIcon.textContent = prefs.soundEnabled ? '🔊' : '🔇';
+
+    els.btnSound.addEventListener('click', () => {
+      const next = !Sound.isEnabled();
+      Sound.setEnabled(next);
+      Storage.savePrefs({ soundEnabled: next });
+      els.soundIcon.textContent = next ? '🔊' : '🔇';
+      if (next) Sound.click();
+      showToast(next ? 'Som ativado 🔊' : 'Som silenciado 🔇');
+    });
+
+    els.btnHelp.addEventListener('click', () => openModal(els.modalHelp));
+    els.btnStats.addEventListener('click', () => {
+      renderStatsModal();
+      openModal(els.modalStats);
+    });
+
+    document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-close-modal');
+        const modal = document.getElementById(id);
+        if (modal) closeModal(modal);
+      });
+    });
+
+    [els.modalHelp, els.modalStats].forEach((backdrop) => {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) closeModal(backdrop);
+      });
+    });
+
+    els.tabDaily.addEventListener('click', () => {
+      if (state.mode !== 'daily') {
+        Sound.click();
+        loadDailyMode();
+      }
+    });
+
+    els.tabFree.addEventListener('click', () => {
+      if (state.mode !== 'free') {
+        Sound.click();
+        loadFreeMode(true);
+      }
+    });
+
+    els.categoryBar.querySelectorAll('.chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const cat = chip.getAttribute('data-category');
+        if (cat === state.category) return;
+        state.category = cat;
+        els.categoryBar.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        Sound.click();
+        loadFreeMode(true);
+      });
+    });
+
+    document.querySelectorAll('.step-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-target');
+        const delta = parseInt(btn.getAttribute('data-delta'), 10);
+        const input = target === 'home' ? els.inputHome : els.inputAway;
+        const nextVal = clampScore(parseInt(input.value || '0', 10) + delta);
+        input.value = String(nextVal);
+        Sound.click();
+      });
+    });
+
+    [els.inputHome, els.inputAway].forEach((input) => {
+      input.addEventListener('blur', () => {
+        input.value = String(clampScore(input.value));
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitGuess();
+        }
+      });
+    });
+
+    els.btnSubmit.addEventListener('click', submitGuess);
+    els.btnShare.addEventListener('click', shareResult);
+
+    els.dataSourcePill.addEventListener('click', () => {
+      if (state.dataSource === 'offline' && !state.isLoading) {
+        Api.clearCache();
+        showToast('Tentando conectar à API...');
+        if (state.mode === 'daily') {
+          loadDailyMode();
+        } else {
+          loadFreeMode(true);
+        }
+      }
+    });
+
+    els.btnNextAction.addEventListener('click', () => {
+      Sound.click();
+      loadFreeMode(true);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeModal(els.modalHelp);
+        closeModal(els.modalStats);
+      }
+    });
+  }
+
+  function init() {
+    cacheDom();
+    bindEvents();
+    loadDailyMode();
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})(window);
