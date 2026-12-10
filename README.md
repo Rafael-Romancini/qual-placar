@@ -7,10 +7,10 @@ Jogo web em **HTML, CSS e JavaScript puro** para adivinhar o placar exato de par
 - Você tem **5 tentativas** para cravar o placar exato da partida.
 - A cada palpite, cada lado do placar recebe feedback:
   - 🟩 **Verde**: acertou exatamente os gols desse time.
-  - 🟨 **Amarelo**: errou por apenas **1 gol** (`▲` indica que o placar real é maior; `▼` indica menor).
-  - ⬛ **Cinza**: diferença de 2 ou mais gols (siga a seta `▲` ou `▼`).
+  - 🟨 **Amarelo**: errou por apenas **1 gol** (para mais ou para menos).
+  - ⬛ **Cinza**: diferença de 2 ou mais gols.
   - **Resultado (✓ / ✗)**: indica se você acertou quem venceu ou se houve empate.
-- A cada erro, uma **nova dica** é desbloqueada (estádio, panorama de gols, artilheiros e contexto do jogo).
+- A cada erro, uma **nova dica** é desbloqueada na ordem: **Estádio → Contexto do jogo → Artilheiros → Panorama de gols**.
 - Cada partida recebe automaticamente um **nível de dificuldade e pontuação** (`🟢 Fácil`, `🟡 Médio`, `🟠 Difícil`, `🔴 Lendário`), com bônus por acertar em menos tentativas.
 
 ## Competições (via ESPN API)

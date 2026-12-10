@@ -2,7 +2,8 @@
   'use strict';
 
   const KEYS = {
-    DAILY_STATE: 'qualplacar_daily_state_v1',
+    DAILY_STATE_LEGACY: 'qualplacar_daily_state_v1',
+    DAILY_HISTORY: 'qualplacar_daily_history_v1',
     DAILY_STATS: 'qualplacar_daily_stats_v1',
     FREE_STATS: 'qualplacar_free_stats_v1',
     PREFS: 'qualplacar_prefs_v1'
@@ -25,16 +26,28 @@
     }
   }
 
-  function getDailyState(dateKey) {
-    const saved = safeGet(KEYS.DAILY_STATE, null);
-    if (saved && saved.dateKey === dateKey) {
-      return saved;
+  function getAllDailyHistory() {
+    const history = safeGet(KEYS.DAILY_HISTORY, {});
+    // Migra estado antigo (de um único dia) caso ainda não esteja no histórico
+    const legacy = safeGet(KEYS.DAILY_STATE_LEGACY, null);
+    if (legacy && legacy.dateKey && !history[legacy.dateKey]) {
+      history[legacy.dateKey] = legacy;
+      safeSet(KEYS.DAILY_HISTORY, history);
     }
-    return null;
+    return history;
+  }
+
+  function getDailyState(dateKey) {
+    const history = getAllDailyHistory();
+    return history[dateKey] || null;
   }
 
   function saveDailyState(state) {
-    safeSet(KEYS.DAILY_STATE, state);
+    if (!state || !state.dateKey) return;
+    const history = getAllDailyHistory();
+    history[state.dateKey] = state;
+    safeSet(KEYS.DAILY_HISTORY, history);
+    safeSet(KEYS.DAILY_STATE_LEGACY, state);
   }
 
   function getDailyStats() {
@@ -45,37 +58,49 @@
       maxStreak: 0,
       totalPoints: 0,
       lastCompletedDate: null,
+      recordedDates: [],
       distribution: [0, 0, 0, 0, 0]
     });
   }
 
-  function recordDailyResult(dateKey, won, attemptsUsed, pointsEarned) {
+  function recordDailyResult(dateKey, won, attemptsUsed, pointsEarned, isToday) {
     const stats = getDailyStats();
-    if (stats.lastCompletedDate === dateKey) {
+    const recorded = Array.isArray(stats.recordedDates) ? stats.recordedDates : [];
+
+    // Evita contabilizar o mesmo dia duas vezes
+    if (recorded.includes(dateKey) || stats.lastCompletedDate === dateKey) {
       return stats;
     }
 
+    recorded.push(dateKey);
+    stats.recordedDates = recorded;
     stats.played += 1;
     stats.totalPoints = (stats.totalPoints || 0) + (won ? (pointsEarned || 0) : 0);
 
     if (won) {
       stats.won += 1;
-      const yesterday = getPreviousDateKey(dateKey);
-      if (stats.lastCompletedDate === yesterday) {
-        stats.currentStreak += 1;
-      } else {
-        stats.currentStreak = 1;
-      }
-      if (stats.currentStreak > stats.maxStreak) {
-        stats.maxStreak = stats.currentStreak;
-      }
       const idx = Math.min(Math.max(attemptsUsed - 1, 0), 4);
       stats.distribution[idx] = (stats.distribution[idx] || 0) + 1;
-    } else {
-      stats.currentStreak = 0;
     }
 
-    stats.lastCompletedDate = dateKey;
+    // Sequência diária atualiza apenas quando o jogador conclui o desafio do dia atual
+    if (isToday !== false) {
+      if (won) {
+        const yesterday = getPreviousDateKey(dateKey);
+        if (stats.lastCompletedDate === yesterday) {
+          stats.currentStreak += 1;
+        } else {
+          stats.currentStreak = 1;
+        }
+        if (stats.currentStreak > stats.maxStreak) {
+          stats.maxStreak = stats.currentStreak;
+        }
+      } else {
+        stats.currentStreak = 0;
+      }
+      stats.lastCompletedDate = dateKey;
+    }
+
     safeSet(KEYS.DAILY_STATS, stats);
     return stats;
   }
@@ -115,6 +140,7 @@
 
   global.QualPlacar = global.QualPlacar || {};
   global.QualPlacar.Storage = {
+    getAllDailyHistory,
     getDailyState,
     saveDailyState,
     getDailyStats,

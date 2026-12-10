@@ -2,7 +2,7 @@
   'use strict';
 
   const MAX_ATTEMPTS = 5;
-  const EPOCH_DATE = new Date(2025, 0, 1);
+  const LAUNCH_DATE_UTC = Date.UTC(2026, 11, 9); // 09/12/2026 = Desafio #1
 
   const { Api, Storage, Sound } = global.QualPlacar;
 
@@ -18,6 +18,7 @@
     loadToken: 0,
     dailyNumber: 1,
     dateKey: '',
+    isArchiveDay: false,
     countdownInterval: null,
     toastTimeout: null
   };
@@ -36,6 +37,8 @@
     els.freeStreakPill = document.getElementById('free-streak-pill');
     els.freePointsPill = document.getElementById('free-points-pill');
     els.categoryBar = document.getElementById('category-bar');
+    els.archiveBanner = document.getElementById('archive-banner');
+    els.archiveBannerText = document.getElementById('archive-banner-text');
 
     els.loadingOverlay = document.getElementById('loading-overlay');
     els.dataSourcePill = document.getElementById('data-source-pill');
@@ -113,13 +116,45 @@
   function getTodayInfo() {
     const { year, month, day } = getBrasiliaDateParts();
     const brtMidnightUtc = Date.UTC(year, month, day);
-    const epochUtc = Date.UTC(2025, 0, 1);
-    const diffDays = Math.floor((brtMidnightUtc - epochUtc) / (1000 * 60 * 60 * 24));
+    const diffDays = Math.floor((brtMidnightUtc - LAUNCH_DATE_UTC) / (1000 * 60 * 60 * 24));
     const mm = String(month + 1).padStart(2, '0');
     const dd = String(day).padStart(2, '0');
     return {
       dateKey: `${year}-${mm}-${dd}`,
-      dayNumber: Math.max(1, diffDays + 1)
+      dayNumber: Math.max(1, diffDays + 1),
+      isArchiveDay: false,
+      displayDate: `${dd}/${mm}/${year}`
+    };
+  }
+
+  function getDateInfoFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('date');
+    const today = getTodayInfo();
+    if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return today;
+
+    const [y, m, d] = raw.split('-').map(Number);
+    const targetUtc = Date.UTC(y, m - 1, d);
+    const dt = new Date(targetUtc);
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+      return today;
+    }
+
+    const [ty, tm, td] = today.dateKey.split('-').map(Number);
+    const todayUtc = Date.UTC(ty, tm - 1, td);
+
+    if (targetUtc < LAUNCH_DATE_UTC || targetUtc >= todayUtc) {
+      return today;
+    }
+
+    const diffDays = Math.floor((targetUtc - LAUNCH_DATE_UTC) / (1000 * 60 * 60 * 24));
+    const mm = String(m).padStart(2, '0');
+    const dd = String(d).padStart(2, '0');
+    return {
+      dateKey: raw,
+      dayNumber: Math.max(1, diffDays + 1),
+      isArchiveDay: true,
+      displayDate: `${dd}/${mm}/${y}`
     };
   }
 
@@ -221,9 +256,9 @@
         unlockText: 'Desbloqueia após o 1º erro'
       },
       {
-        icon: '⚽',
-        label: 'Panorama de gols:',
-        text: totalHint,
+        icon: '📜',
+        label: 'Contexto do jogo:',
+        text: match.fact,
         unlockText: 'Desbloqueia após o 2º erro'
       },
       {
@@ -233,26 +268,37 @@
         unlockText: 'Desbloqueia após o 3º erro'
       },
       {
-        icon: '📜',
-        label: 'Contexto do jogo:',
-        text: match.fact,
+        icon: '⚽',
+        label: 'Panorama de gols:',
+        text: totalHint,
         unlockText: 'Desbloqueia após o 4º erro'
       }
     ];
   }
 
   // Carregamento assíncrono de modos
-  async function loadDailyMode() {
+  async function loadDailyMode(customDateInfo) {
     const token = ++state.loadToken;
     state.mode = 'daily';
-    const { dateKey, dayNumber } = getTodayInfo();
+    const info = customDateInfo || getTodayInfo();
+    const { dateKey, dayNumber, isArchiveDay, displayDate } = info;
     state.dateKey = dateKey;
     state.dailyNumber = dayNumber;
+    state.isArchiveDay = Boolean(isArchiveDay);
 
     els.tabDaily.classList.add('active');
     els.tabFree.classList.remove('active');
     els.categoryBar.classList.add('hidden');
-    els.headerSubtitle.textContent = `Desafio Diário #${dayNumber}`;
+    els.headerSubtitle.textContent = state.isArchiveDay
+      ? `Arquivo • Desafio #${dayNumber} (${displayDate})`
+      : `Desafio Diário #${dayNumber}`;
+
+    if (state.isArchiveDay) {
+      els.archiveBannerText.textContent = `📅 Jogando desafio de ${displayDate} (#${dayNumber})`;
+      els.archiveBanner.classList.remove('hidden');
+    } else {
+      els.archiveBanner.classList.add('hidden');
+    }
 
     setLoading(true);
     const { match, source } = await Api.getDailyMatch(dayNumber);
@@ -288,11 +334,24 @@
     els.tabFree.classList.add('active');
     els.tabDaily.classList.remove('active');
     els.categoryBar.classList.remove('hidden');
+    els.archiveBanner.classList.add('hidden');
     els.headerSubtitle.textContent = 'Modo Livre • Partidas Reais';
 
     setLoading(true);
-    const { matches, source } = await Api.getMatchesByCategory(state.category);
+    let { matches, source } = await Api.getMatchesByCategory(state.category);
     if (token !== state.loadToken) return;
+
+    // Se quase todos os jogos desse lote já foram jogados, busca automaticamente um novo lote de anos/rodadas na API
+    if (source === 'espn') {
+      const freeStats = Storage.getFreeStats();
+      const unplayedCount = matches.filter((m) => !freeStats.playedIds.includes(m.id)).length;
+      if (unplayedCount <= 2) {
+        const more = await Api.getMatchesByCategory(state.category, true);
+        if (token !== state.loadToken) return;
+        matches = more.matches;
+        source = more.source;
+      }
+    }
 
     state.dataSource = source;
 
@@ -371,7 +430,7 @@
     els.difficultyBadge.textContent = `${diff.icon} ${diff.label} • ${diff.basePoints} pts`;
     els.difficultyReason.textContent = diff.reason;
 
-    if (match.note) {
+    if (match.note && state.status !== 'playing') {
       els.matchNote.textContent = `⏱️ ${match.note}`;
       els.matchNote.classList.remove('hidden');
     } else {
@@ -402,9 +461,7 @@
   }
 
   function createTileHtml(value, evalObj) {
-    const arrow = evalObj.dir === 1 ? '▲' : evalObj.dir === -1 ? '▼' : '';
-    const arrowSpan = arrow ? `<span class="tile-arrow">${arrow}</span>` : '';
-    return `<div class="tile tile-${evalObj.status}">${value}${arrowSpan}</div>`;
+    return `<div class="tile tile-${evalObj.status}">${value}</div>`;
   }
 
   function renderAttempts() {
@@ -525,9 +582,14 @@
       : `<li class="no-goals">${match.awayScore === 0 ? 'Sem gols' : 'Artilheiros indisponíveis'}</li>`;
 
     if (state.mode === 'daily') {
-      els.dailyCountdown.classList.remove('hidden');
-      startCountdown();
-      els.btnNextAction.textContent = 'Jogar Modo Livre 🎲';
+      if (state.isArchiveDay) {
+        els.dailyCountdown.classList.add('hidden');
+        els.btnNextAction.textContent = 'Escolher Outro Dia 📅';
+      } else {
+        els.dailyCountdown.classList.remove('hidden');
+        startCountdown();
+        els.btnNextAction.textContent = 'Jogar Modo Livre 🎲';
+      }
     } else {
       els.dailyCountdown.classList.add('hidden');
       els.btnNextAction.textContent = 'Próxima Partida ⚽';
@@ -606,7 +668,7 @@
     const earned = won ? calculateEarnedPoints(state.currentMatch, state.guesses.length) : 0;
 
     if (state.mode === 'daily') {
-      Storage.recordDailyResult(state.dateKey, won, state.guesses.length, earned);
+      Storage.recordDailyResult(state.dateKey, won, state.guesses.length, earned, !state.isArchiveDay);
     } else {
       const freeStats = Storage.getFreeStats();
       if (!freeStats.playedIds.includes(state.currentMatch.id)) {
@@ -627,9 +689,7 @@
 
   // Compartilhamento estilo Termo/Wordle
   function tileToEmoji(evalObj) {
-    const base = evalObj.status === 'exact' ? '🟩' : evalObj.status === 'close' ? '🟨' : '⬛';
-    const arrow = evalObj.dir === 1 ? '▲' : evalObj.dir === -1 ? '▼' : '';
-    return base + arrow;
+    return evalObj.status === 'exact' ? '🟩' : evalObj.status === 'close' ? '🟨' : '⬛';
   }
 
   function buildShareText() {
@@ -841,9 +901,12 @@
     });
 
     els.tabDaily.addEventListener('click', () => {
-      if (state.mode !== 'daily') {
+      if (state.mode !== 'daily' || state.isArchiveDay) {
         Sound.click();
-        loadDailyMode();
+        if (window.location.search) {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+        loadDailyMode(getTodayInfo());
       }
     });
 
@@ -906,6 +969,10 @@
 
     els.btnNextAction.addEventListener('click', () => {
       Sound.click();
+      if (state.mode === 'daily' && state.isArchiveDay) {
+        window.location.href = 'arquivo.html';
+        return;
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
       loadFreeMode(true);
     });
@@ -921,7 +988,7 @@
   function init() {
     cacheDom();
     bindEvents();
-    loadDailyMode();
+    loadDailyMode(getDateInfoFromUrl());
   }
 
   document.addEventListener('DOMContentLoaded', init);

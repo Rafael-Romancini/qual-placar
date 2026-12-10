@@ -2,10 +2,11 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v6_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v9_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
+  const usedDatesByLeague = new Map();
 
   const LEAGUES = [
     { slug: 'bra.1', category: 'brasil', label: 'Brasileirão Série A' },
@@ -83,13 +84,66 @@
     return true;
   }
 
-  // Datas únicas de temporadas anteriores (para enriquecer o Modo Livre)
+  // Amplo acervo de rodadas e mata-matas (2014 a 2026) para o Modo Livre ter centenas de jogos
   const HISTORICAL_DATES = {
-    'bra.1': ['20251130', '20250921', '20241208', '20240818', '20231101', '20221016'],
-    'bra.copa_do_brazil': ['20241110', '20241103', '20241020', '20230924', '20230917', '20221019'],
-    'conmebol.libertadores': ['20251129', '20241130', '20231104', '20221029', '20211127', '20191123'],
-    'uefa.champions': ['20250531', '20240601', '20230610', '20230517', '20220528', '20200814'],
-    'fifa.world': ['20221218', '20221214', '20221210', '20221209', '20221124', '20180715', '20140713', '20140708']
+    'bra.1': [
+      '20251130', '20251019', '20250921', '20250720',
+      '20241208', '20241026', '20240818', '20240616',
+      '20231206', '20231101', '20230903', '20230709',
+      '20221113', '20221016', '20220821',
+      '20211209', '20211024', '20210815',
+      '20210225', '20201108',
+      '20191208', '20191020', '20190818',
+      '20181202', '20181021',
+      '20171203', '20171022',
+      '20161211', '20161016',
+      '20151122', '20150809'
+    ],
+    'bra.copa_do_brazil': [
+      '20251109', '20251019', '20250911',
+      '20241110', '20241103', '20241020', '20240912',
+      '20230924', '20230917', '20230816', '20230713',
+      '20221019', '20221012', '20220915', '20220817',
+      '20211215', '20211212', '20211027',
+      '20210307', '20210228', '20201230',
+      '20190918', '20190911', '20190904',
+      '20181017', '20181010', '20180926',
+      '20170927', '20170907',
+      '20161207', '20161123',
+      '20151202', '20151125',
+      '20141126', '20141105'
+    ],
+    'conmebol.libertadores': [
+      '20251129', '20251029', '20250924', '20250820',
+      '20241130', '20241030', '20240925', '20240821',
+      '20231104', '20231004', '20230830', '20230809',
+      '20221029', '20220907', '20220810', '20220706',
+      '20211127', '20210929', '20210818', '20210721',
+      '20210130', '20210112',
+      '20191123', '20191023', '20190828',
+      '20181030', '20181003',
+      '20171129', '20171122', '20171101',
+      '20160713', '20160518'
+    ],
+    'uefa.champions': [
+      '20250531', '20250507', '20250416', '20250312',
+      '20240601', '20240508', '20240417', '20240313',
+      '20230610', '20230517', '20230419', '20230315',
+      '20220528', '20220504', '20220412', '20220309',
+      '20210529', '20210505', '20210414',
+      '20200823', '20200814', '20200311',
+      '20190601', '20190507', '20190417',
+      '20180526', '20180501', '20180411',
+      '20170603', '20170308',
+      '20160528', '20160504',
+      '20150606', '20150512'
+    ],
+    'fifa.world': [
+      '20260719', '20260715', '20260711', '20260704',
+      '20221218', '20221217', '20221214', '20221213', '20221210', '20221209', '20221206', '20221205', '20221124',
+      '20180715', '20180711', '20180710', '20180707', '20180706', '20180630', '20180615',
+      '20140713', '20140709', '20140708', '20140704', '20140628', '20140613'
+    ]
   };
 
   // Calendário imutável para o Desafio Diário: garante que TODOS os jogadores
@@ -292,7 +346,63 @@
     return dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   }
 
-  function parseEvent(event, leagueMeta) {
+  // Traduz e remove qualquer spoiler (vencedor, agregado, pênaltis) dos campos de fase da ESPN
+  function sanitizeStageHeadline(event, comp, leagueSeasonType, dateBR) {
+    const notesText = Array.isArray(comp.notes)
+      ? comp.notes.map((n) => (n && n.headline) || '').join(' ')
+      : '';
+    const legSource = notesText.toLowerCase();
+
+    const phaseSources = [
+      notesText,
+      comp.series && comp.series.title,
+      comp.stage && comp.stage.name,
+      comp.type && comp.type.text,
+      event.season && event.season.slug,
+      event.season && event.season.displayName,
+      leagueSeasonType
+    ].filter(Boolean).join(' ').toLowerCase();
+
+    let leg = '';
+    if (/\b(1st|first)\s+leg\b|leg\s*1|jogo de ida/.test(legSource)) {
+      leg = 'Jogo de Ida';
+    } else if (/\b(2nd|second)\s+leg\b|leg\s*2|jogo de volta/.test(legSource)) {
+      leg = 'Jogo de Volta';
+    }
+
+    let phase = '';
+    if (/third[\s-]?place|3rd[\s-]?place|terceiro lugar/.test(phaseSources)) {
+      phase = 'Disputa de 3º Lugar';
+    } else if (/semi[\s-]?final/.test(phaseSources)) {
+      phase = 'Semifinal';
+    } else if (/quarter[\s-]?final|quartas/.test(phaseSources)) {
+      phase = 'Quartas de Final';
+    } else if (/round[\s-]?of[\s-]?16|oitavas/.test(phaseSources)) {
+      phase = 'Oitavas de Final';
+    } else if (/round[\s-]?of[\s-]?32|16[\s-]?avos/.test(phaseSources)) {
+      phase = '16 avos de Final';
+    } else if (/play[\s-]?off/.test(phaseSources)) {
+      phase = 'Playoffs';
+    } else if (/(?:^|[\s\-_\/])finals?(?:$|[\s\-_\/])/.test(phaseSources)) {
+      phase = 'Final';
+    } else if (/group[\s-]?stage|fase de grupos|group\s+[a-h]\b/.test(phaseSources)) {
+      phase = 'Fase de Grupos';
+    }
+
+    if (phase && leg) {
+      return `${phase} • ${leg}`;
+    }
+    if (phase) {
+      return phase;
+    }
+    if (leg) {
+      return `Mata-Mata • ${leg}`;
+    }
+
+    return dateBR ? `Disputado em ${dateBR}` : 'Partida oficial';
+  }
+
+  function parseEvent(event, leagueMeta, leagueSeasonType) {
     const comp = event && event.competitions && event.competitions[0];
     if (!comp) return null;
 
@@ -345,17 +455,9 @@
       }
     });
 
-    let note = '';
-    const hasShootout = homeComp.shootoutScore != null || awayComp.shootoutScore != null;
-    const statusDesc = (statusType.description || statusType.shortDetail || '').toLowerCase();
-    if (hasShootout) {
-      note = 'Placar antes dos pênaltis';
-    } else if (statusDesc.includes('extra') || statusDesc.includes('prorr') || statusDesc.includes('aet')) {
-      note = 'Placar após prorrogação';
-    }
-
-    const noteHeadline = comp.notes && comp.notes[0] && comp.notes[0].headline;
-    const stage = noteHeadline || (dateBR ? `Disputado em ${dateBR}` : 'Partida oficial');
+    // Não exibimos aviso de pênaltis/prorrogação para não entregar que houve empate
+    const note = '';
+    const stage = sanitizeStageHeadline(event, comp, leagueSeasonType, dateBR);
 
     const attendance = comp.attendance ? ` com público de ${Number(comp.attendance).toLocaleString('pt-BR')} torcedores` : '';
     const fact = dateBR
@@ -464,8 +566,18 @@
     } catch (_) {}
   }
 
+  function shuffleCopy(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
   function clearCache() {
     memoryCache.clear();
+    usedDatesByLeague.clear();
     try {
       LEAGUES.forEach((l) => window.sessionStorage.removeItem(CACHE_PREFIX + l.slug));
     } catch (_) {}
@@ -488,8 +600,9 @@
       const json = await fetchJson(`${BASE_URL}/${slot.slug}/scoreboard?dates=${slot.date}`);
       if (!json || !Array.isArray(json.events)) continue;
 
+      const leagueSeasonType = json.leagues && json.leagues[0] && json.leagues[0].season && json.leagues[0].season.type && json.leagues[0].season.type.name;
       const parsed = json.events
-        .map((ev) => parseEvent(ev, leagueMeta))
+        .map((ev) => parseEvent(ev, leagueMeta, leagueSeasonType))
         .filter(Boolean)
         .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -510,19 +623,25 @@
     return { match: fallbackAll[idx], source: 'offline' };
   }
 
-  async function fetchLeagueMatches(leagueMeta) {
-    const cached = readSessionCache(leagueMeta.slug);
-    if (cached && cached.length > 0) {
+  async function fetchLeagueMatches(leagueMeta, forceMore) {
+    const cached = readSessionCache(leagueMeta.slug) || [];
+    if (!forceMore && cached.length > 0) {
       return cached;
     }
 
-    const collected = [];
-    const seenIds = new Set();
+    const collected = cached.slice();
+    const seenIds = new Set(collected.map((m) => m.id));
+    let usedSet = usedDatesByLeague.get(leagueMeta.slug);
+    if (!usedSet) {
+      usedSet = new Set();
+      usedDatesByLeague.set(leagueMeta.slug, usedSet);
+    }
 
     function ingestEvents(json) {
       if (!json || !Array.isArray(json.events)) return;
+      const leagueSeasonType = json.leagues && json.leagues[0] && json.leagues[0].season && json.leagues[0].season.type && json.leagues[0].season.type.name;
       json.events.forEach((ev) => {
-        const parsed = parseEvent(ev, leagueMeta);
+        const parsed = parseEvent(ev, leagueMeta, leagueSeasonType);
         if (parsed && !seenIds.has(parsed.id)) {
           seenIds.add(parsed.id);
           collected.push(parsed);
@@ -530,12 +649,24 @@
       });
     }
 
-    const baseJson = await fetchJson(`${BASE_URL}/${leagueMeta.slug}/scoreboard`);
-    ingestEvents(baseJson);
+    let seasonDates = [];
+    if (!forceMore) {
+      const baseJson = await fetchJson(`${BASE_URL}/${leagueMeta.slug}/scoreboard`);
+      ingestEvents(baseJson);
+      seasonDates = extractSpreadCalendarDates(baseJson, 3);
+    }
 
-    const seasonDates = extractSpreadCalendarDates(baseJson, 4);
-    const histDates = (HISTORICAL_DATES[leagueMeta.slug] || []).slice(0, 4);
-    const uniqueDates = Array.from(new Set([...seasonDates, ...histDates]));
+    // Sorteia 6 datas históricas ainda não visitadas (de 2014 a 2026) para garantir alta variedade de anos
+    const allHist = HISTORICAL_DATES[leagueMeta.slug] || [];
+    let unvisitedHist = allHist.filter((d) => !usedSet.has(d));
+    if (unvisitedHist.length === 0) {
+      usedSet.clear();
+      unvisitedHist = allHist;
+    }
+
+    const histBatch = shuffleCopy(unvisitedHist).slice(0, 6);
+    const uniqueDates = Array.from(new Set([...seasonDates, ...histBatch]));
+    uniqueDates.forEach((d) => usedSet.add(d));
 
     if (uniqueDates.length > 0) {
       const dayPayloads = await Promise.all(
@@ -545,7 +676,6 @@
     }
 
     if (collected.length > 0) {
-      collected.sort((a, b) => a.id.localeCompare(b.id));
       writeSessionCache(leagueMeta.slug, collected);
     }
 
@@ -553,16 +683,15 @@
   }
 
   // MODO LIVRE: chama a API das 5 competições (ou da competição filtrada)
-  async function getMatchesByCategory(category) {
+  async function getMatchesByCategory(category, forceMore) {
     const targetLeagues = category === 'all'
       ? LEAGUES
       : LEAGUES.filter((l) => l.category === category);
 
-    const results = await Promise.all(targetLeagues.map((l) => fetchLeagueMatches(l)));
+    const results = await Promise.all(targetLeagues.map((l) => fetchLeagueMatches(l, Boolean(forceMore))));
     const merged = results.flat();
 
     if (merged.length > 0) {
-      merged.sort((a, b) => a.id.localeCompare(b.id));
       return { matches: merged, source: 'espn' };
     }
 

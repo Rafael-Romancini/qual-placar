@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Arquivo de Desafios — Qual Placar?</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚽</text></svg>" />
+  <meta name="theme-color" content="#070d12" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Cabeçalho -->
+    <header class="topbar">
+      <div class="brand">
+        <a href="index.html" class="icon-btn" title="Voltar ao jogo" aria-label="Voltar ao jogo">←</a>
+        <div class="brand-text">
+          <h1>ARQUIVO<span class="accent">.</span></h1>
+          <span class="brand-subtitle">Jogue os desafios diários anteriores</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <a href="index.html" class="btn-today-pill">Hoje ⚽</a>
+      </div>
+    </header>
+
+    <!-- Resumo do Arquivo -->
+    <section class="archive-summary" aria-label="Resumo do histórico">
+      <div class="kpi">
+        <span id="arch-played" class="kpi-val">0</span>
+        <span class="kpi-label">Dias jogados</span>
+      </div>
+      <div class="kpi">
+        <span id="arch-won" class="kpi-val">0</span>
+        <span class="kpi-label">Vitórias</span>
+      </div>
+      <div class="kpi">
+        <span id="arch-rate" class="kpi-val">0%</span>
+        <span class="kpi-label">Aproveitamento</span>
+      </div>
+    </section>
+
+    <!-- Calendário Mensal -->
+    <main class="calendar-card">
+      <div class="calendar-nav">
+        <button id="btn-prev-month" class="icon-btn" type="button" aria-label="Mês anterior">◀</button>
+        <h2 id="calendar-month-label" class="calendar-month-label">Dezembro 2026</h2>
+        <button id="btn-next-month" class="icon-btn" type="button" aria-label="Próximo mês">▶</button>
+      </div>
+
+      <div class="calendar-weekdays" aria-hidden="true">
+        <span>Dom</span>
+        <span>Seg</span>
+        <span>Ter</span>
+        <span>Qua</span>
+        <span>Qui</span>
+        <span>Sex</span>
+        <span>Sáb</span>
+      </div>
+
+      <div id="calendar-grid" class="calendar-grid" role="grid"></div>
+
+      <div class="calendar-legend">
+        <span class="legend-item"><i class="dot dot-exact"></i>Já jogado</span>
+        <span class="legend-item"><i class="dot dot-close"></i>Em andamento</span>
+        <span class="legend-item"><i class="dot dot-avail"></i>Disponível</span>
+        <span class="legend-item"><i class="dot dot-future"></i>Indisponível</span>
+      </div>
+    </main>
+  </div>
+
+  <script src="js/storage.js"></script>
+  <script src="js/archive.js"></script>
+</body>
+</html>

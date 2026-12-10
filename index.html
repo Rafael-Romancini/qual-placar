@@ -30,6 +30,9 @@
       </div>
 
       <div class="topbar-actions">
+        <a href="arquivo.html" class="icon-btn" title="Dias anteriores (Calendário)" aria-label="Escolher dia anterior">
+          📅
+        </a>
         <button id="btn-sound" class="icon-btn" type="button" title="Ativar/Desativar sons" aria-label="Alternar som">
           <span id="sound-icon">🔊</span>
         </button>
@@ -67,6 +70,15 @@
 
     <!-- Conteúdo Principal -->
     <main class="main-content">
+      <!-- Aviso de dia anterior (Arquivo) -->
+      <div id="archive-banner" class="archive-banner hidden">
+        <span id="archive-banner-text">📅 Jogando desafio anterior</span>
+        <div class="archive-banner-actions">
+          <a href="arquivo.html" class="archive-link">Calendário</a>
+          <a href="index.html" class="archive-link">Ir para Hoje</a>
+        </div>
+      </div>
+
       <!-- Placar do Estádio -->
       <section class="scoreboard-card" aria-label="Informações da partida">
         <div id="loading-overlay" class="loading-overlay hidden" aria-live="polite">
@@ -138,29 +150,7 @@
         </button>
       </section>
 
-      <!-- Grade de Tentativas (Estilo Termo) -->
-      <section class="attempts-section" aria-label="Histórico de tentativas">
-        <div class="section-header">
-          <h3>Tentativas</h3>
-          <div class="mini-legend">
-            <span class="legend-item"><i class="dot dot-exact"></i>Exato</span>
-            <span class="legend-item"><i class="dot dot-close"></i>±1 gol</span>
-            <span class="legend-item"><i class="dot dot-far"></i>Longe</span>
-          </div>
-        </div>
-        <div id="attempts-grid" class="attempts-grid"></div>
-      </section>
-
-      <!-- Painel de Dicas Progressivas -->
-      <section class="hints-section" aria-label="Dicas da partida">
-        <div class="section-header">
-          <h3>Dicas Progressivas</h3>
-          <span id="hints-progress" class="hints-progress">0/4 desbloqueadas</span>
-        </div>
-        <div id="hints-list" class="hints-list"></div>
-      </section>
-
-      <!-- Card de Resultado Final -->
+      <!-- Card de Resultado Final (aparece no lugar dos controles, sem precisar rolar a página) -->
       <section id="result-card" class="result-card hidden" aria-live="polite">
         <div id="result-banner" class="result-banner"></div>
         <p id="result-fact" class="result-fact"></p>
@@ -189,6 +179,28 @@
           </button>
         </div>
       </section>
+
+      <!-- Grade de Tentativas (Estilo Termo) -->
+      <section class="attempts-section" aria-label="Histórico de tentativas">
+        <div class="section-header">
+          <h3>Tentativas</h3>
+          <div class="mini-legend">
+            <span class="legend-item"><i class="dot dot-exact"></i>Exato</span>
+            <span class="legend-item"><i class="dot dot-close"></i>±1 gol</span>
+            <span class="legend-item"><i class="dot dot-far"></i>Longe</span>
+          </div>
+        </div>
+        <div id="attempts-grid" class="attempts-grid"></div>
+      </section>
+
+      <!-- Painel de Dicas Progressivas -->
+      <section class="hints-section" aria-label="Dicas da partida">
+        <div class="section-header">
+          <h3>Dicas Progressivas</h3>
+          <span id="hints-progress" class="hints-progress">0/4 desbloqueadas</span>
+        </div>
+        <div id="hints-list" class="hints-list"></div>
+      </section>
     </main>
   </div>
 
@@ -211,23 +223,23 @@
             </div>
           </div>
           <div class="help-row">
-            <span class="tile tile-close">2 ▲</span>
+            <span class="tile tile-close">2</span>
             <div>
               <strong>Amarelo (Na trave!)</strong>
-              <p>Errou por apenas <strong>1 gol</strong>. A seta indica se o placar real é maior (▲) ou menor (▼).</p>
+              <p>Errou por apenas <strong>1 gol</strong> (para mais ou para menos).</p>
             </div>
           </div>
           <div class="help-row">
-            <span class="tile tile-far">0 ▲</span>
+            <span class="tile tile-far">0</span>
             <div>
               <strong>Cinza (Longe)</strong>
-              <p>Diferença de 2 ou mais gols. Siga a seta (▲ ou ▼) para ajustar.</p>
+              <p>Diferença de 2 ou mais gols em relação ao placar real.</p>
             </div>
           </div>
         </div>
 
         <p class="help-note">
-          <strong>Dicas progressivas:</strong> a cada palpite errado, uma nova dica da partida é revelada (estádio, total de gols e artilheiros).
+          <strong>Dicas progressivas:</strong> a cada palpite errado, uma nova dica é revelada na ordem: <em>Estádio</em>, <em>Contexto do jogo</em>, <em>Artilheiros</em> e <em>Panorama de gols</em>.
         </p>
         <p class="help-note">
           <strong>Dois modos:</strong> jogue o <em>Desafio Diário</em> (igual para todo mundo no dia) ou treine sem limites no <em>Modo Livre</em>.
