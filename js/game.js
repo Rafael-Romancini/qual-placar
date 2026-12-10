@@ -195,11 +195,10 @@
     return available[randomIndex];
   }
 
-  // Avaliação de palpite (estilo Termo/Wordle)
+  // Avaliação de palpite (apenas Exato ou Errado, sem dica de ±1 gol)
   function evaluateSide(guessVal, actualVal) {
     const diff = actualVal - guessVal;
     if (diff === 0) return { status: 'exact', dir: 0 };
-    if (Math.abs(diff) === 1) return { status: 'close', dir: diff > 0 ? 1 : -1 };
     return { status: 'far', dir: diff > 0 ? 1 : -1 };
   }
 
@@ -685,8 +684,7 @@
       Sound.lose();
       onMatchFinished(false);
     } else {
-      if (result.home.status === 'exact' || result.away.status === 'exact' ||
-          result.home.status === 'close' || result.away.status === 'close') {
+      if (result.home.status === 'exact' || result.away.status === 'exact') {
         Sound.partial();
       } else {
         Sound.miss();
@@ -735,7 +733,7 @@
 
   // Compartilhamento estilo Termo/Wordle
   function tileToEmoji(evalObj) {
-    return evalObj.status === 'exact' ? '🟩' : evalObj.status === 'close' ? '🟨' : '⬛';
+    return evalObj.status === 'exact' ? '🟩' : '⬛';
   }
 
   function buildShareText() {
