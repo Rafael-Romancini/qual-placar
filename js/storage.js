@@ -106,12 +106,18 @@
   }
 
   function getFreeStats() {
-    return safeGet(KEYS.FREE_STATS, {
-      streak: 0,
-      bestStreak: 0,
-      totalPoints: 0,
-      playedIds: []
-    });
+    const saved = safeGet(KEYS.FREE_STATS, {});
+    return {
+      played: saved.played || 0,
+      won: saved.won || 0,
+      streak: saved.streak || 0,
+      bestStreak: saved.bestStreak || 0,
+      totalPoints: saved.totalPoints || 0,
+      distribution: Array.isArray(saved.distribution) && saved.distribution.length === 5
+        ? saved.distribution
+        : [0, 0, 0, 0, 0],
+      playedIds: Array.isArray(saved.playedIds) ? saved.playedIds : []
+    };
   }
 
   function saveFreeStats(freeStats) {

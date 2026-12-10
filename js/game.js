@@ -19,6 +19,8 @@
     dailyNumber: 1,
     dateKey: '',
     isArchiveDay: false,
+    seenHintsCount: 0,
+    statsTab: 'daily',
     countdownInterval: null,
     toastTimeout: null
   };
@@ -34,6 +36,7 @@
 
     els.tabDaily = document.getElementById('tab-daily');
     els.tabFree = document.getElementById('tab-free');
+    els.dailyPointsPill = document.getElementById('daily-points-pill');
     els.freeStreakPill = document.getElementById('free-streak-pill');
     els.freePointsPill = document.getElementById('free-points-pill');
     els.categoryBar = document.getElementById('category-bar');
@@ -63,8 +66,12 @@
     els.inputHome = document.getElementById('input-home');
     els.inputAway = document.getElementById('input-away');
     els.btnSubmit = document.getElementById('btn-submit');
+    els.btnHints = document.getElementById('btn-hints');
+    els.hintsBtnCount = document.getElementById('hints-btn-count');
+    els.hintsNewDot = document.getElementById('hints-new-dot');
 
     els.attemptsGrid = document.getElementById('attempts-grid');
+    els.modalHints = document.getElementById('modal-hints');
     els.hintsProgress = document.getElementById('hints-progress');
     els.hintsList = document.getElementById('hints-list');
 
@@ -82,13 +89,16 @@
 
     els.modalHelp = document.getElementById('modal-help');
     els.modalStats = document.getElementById('modal-stats');
+    els.statsTabDaily = document.getElementById('stats-tab-daily');
+    els.statsTabFree = document.getElementById('stats-tab-free');
+    els.statModePointsLabel = document.getElementById('stat-mode-points-label');
+    els.statModePoints = document.getElementById('stat-mode-points');
     els.statPlayed = document.getElementById('stat-played');
     els.statWinrate = document.getElementById('stat-winrate');
     els.statStreak = document.getElementById('stat-streak');
     els.statMaxStreak = document.getElementById('stat-max-streak');
     els.statsDist = document.getElementById('stats-dist');
     els.statTotalPoints = document.getElementById('stat-total-points');
-    els.statFreeBest = document.getElementById('stat-free-best');
 
     els.toast = document.getElementById('toast');
     els.confettiCanvas = document.getElementById('confetti-canvas');
@@ -322,6 +332,7 @@
       });
     }
 
+    state.seenHintsCount = state.guesses.length;
     setLoading(false);
     resetInputs();
     renderAll();
@@ -359,8 +370,10 @@
       state.currentMatch = pickFreeMatchFromPool(matches);
       state.guesses = [];
       state.status = 'playing';
+      state.seenHintsCount = 0;
     }
 
+    state.seenHintsCount = state.guesses.length;
     setLoading(false);
     resetInputs();
     renderAll();
@@ -427,7 +440,20 @@
     match.difficulty = diff;
     els.difficultyRow.classList.remove('hidden');
     els.difficultyBadge.className = `difficulty-badge tier-${diff.tier}`;
-    els.difficultyBadge.textContent = `${diff.icon} ${diff.label} • ${diff.basePoints} pts`;
+
+    if (state.status === 'playing') {
+      const attemptNum = Math.min(state.guesses.length + 1, MAX_ATTEMPTS);
+      const currentWorth = calculateEarnedPoints(match, attemptNum);
+      const lostPts = diff.basePoints - currentWorth;
+      els.difficultyBadge.textContent = lostPts > 0
+        ? `${diff.icon} ${diff.label} • ${currentWorth} pts (-${lostPts})`
+        : `${diff.icon} ${diff.label} • ${currentWorth} pts`;
+    } else {
+      const earned = state.status === 'won' ? calculateEarnedPoints(match, state.guesses.length) : 0;
+      els.difficultyBadge.textContent = state.status === 'won'
+        ? `${diff.icon} ${diff.label} • +${earned} pts`
+        : `${diff.icon} ${diff.label} • 0 pts`;
+    }
     els.difficultyReason.textContent = diff.reason;
 
     if (match.note && state.status !== 'playing') {
@@ -517,6 +543,17 @@
 
     els.hintsProgress.textContent = `${unlockedCount}/${hints.length} desbloqueadas`;
 
+    if (els.hintsBtnCount) {
+      els.hintsBtnCount.textContent = `${unlockedCount}/${hints.length}`;
+    }
+    const hasNewHint = state.status === 'playing' && unlockedCount > state.seenHintsCount;
+    if (els.btnHints) {
+      els.btnHints.classList.toggle('has-new', hasNewHint);
+    }
+    if (els.hintsNewDot) {
+      els.hintsNewDot.classList.toggle('hidden', !hasNewHint);
+    }
+
     els.hintsList.innerHTML = hints.map((hint, idx) => {
       const unlocked = idx < unlockedCount;
       if (unlocked) {
@@ -539,9 +576,10 @@
     }).join('');
   }
 
+  // Cada tentativa errada reduz 20% dos pontos da partida (100% -> 80% -> 60% -> 40% -> 20%)
   function calculateEarnedPoints(match, attemptsUsed) {
     const diff = match.difficulty || Api.computeDifficulty(match);
-    const multipliers = [1.5, 1.25, 1.0, 0.85, 0.7];
+    const multipliers = [1.0, 0.8, 0.6, 0.4, 0.2];
     const mult = multipliers[Math.min(Math.max(attemptsUsed - 1, 0), multipliers.length - 1)];
     return Math.round(diff.basePoints * mult);
   }
@@ -597,7 +635,11 @@
   }
 
   function renderFreeStreak() {
+    const dailyStats = Storage.getDailyStats();
     const freeStats = Storage.getFreeStats();
+    if (els.dailyPointsPill) {
+      els.dailyPointsPill.textContent = `⭐ ${(dailyStats.totalPoints || 0).toLocaleString('pt-BR')}`;
+    }
     els.freeStreakPill.textContent = `🔥 ${freeStats.streak}`;
     if (els.freePointsPill) {
       els.freePointsPill.textContent = `⭐ ${(freeStats.totalPoints || 0).toLocaleString('pt-BR')}`;
@@ -674,9 +716,13 @@
       if (!freeStats.playedIds.includes(state.currentMatch.id)) {
         freeStats.playedIds.push(state.currentMatch.id);
       }
+      freeStats.played = (freeStats.played || 0) + 1;
       if (won) {
+        freeStats.won = (freeStats.won || 0) + 1;
         freeStats.streak += 1;
         freeStats.totalPoints = (freeStats.totalPoints || 0) + earned;
+        const idx = Math.min(Math.max(state.guesses.length - 1, 0), 4);
+        freeStats.distribution[idx] = (freeStats.distribution[idx] || 0) + 1;
         if (freeStats.streak > freeStats.bestStreak) {
           freeStats.bestStreak = freeStats.streak;
         }
@@ -767,20 +813,47 @@
   }
 
   function renderStatsModal() {
-    const stats = Storage.getDailyStats();
+    const dailyStats = Storage.getDailyStats();
     const freeStats = Storage.getFreeStats();
-    const winRate = stats.played > 0 ? Math.round((stats.won / stats.played) * 100) : 0;
+    const isDailyTab = state.statsTab === 'daily';
 
-    els.statPlayed.textContent = String(stats.played);
+    els.statsTabDaily.classList.toggle('active', isDailyTab);
+    els.statsTabFree.classList.toggle('active', !isDailyTab);
+
+    const active = isDailyTab
+      ? {
+          pointsLabel: 'Pontuação no Desafio Diário',
+          points: dailyStats.totalPoints || 0,
+          played: dailyStats.played || 0,
+          won: dailyStats.won || 0,
+          streak: dailyStats.currentStreak || 0,
+          maxStreak: dailyStats.maxStreak || 0,
+          distribution: dailyStats.distribution || [0, 0, 0, 0, 0]
+        }
+      : {
+          pointsLabel: 'Pontuação no Modo Livre',
+          points: freeStats.totalPoints || 0,
+          played: freeStats.played || 0,
+          won: freeStats.won || 0,
+          streak: freeStats.streak || 0,
+          maxStreak: freeStats.bestStreak || 0,
+          distribution: freeStats.distribution || [0, 0, 0, 0, 0]
+        };
+
+    const winRate = active.played > 0 ? Math.round((active.won / active.played) * 100) : 0;
+
+    els.statModePointsLabel.textContent = active.pointsLabel;
+    els.statModePoints.textContent = `⭐ ${active.points.toLocaleString('pt-BR')} pts`;
+    els.statPlayed.textContent = String(active.played);
     els.statWinrate.textContent = `${winRate}%`;
-    els.statStreak.textContent = String(stats.currentStreak);
-    els.statMaxStreak.textContent = String(stats.maxStreak);
-    const combinedPoints = (stats.totalPoints || 0) + (freeStats.totalPoints || 0);
-    els.statTotalPoints.textContent = `${combinedPoints.toLocaleString('pt-BR')} pts`;
-    els.statFreeBest.textContent = String(freeStats.bestStreak);
+    els.statStreak.textContent = String(active.streak);
+    els.statMaxStreak.textContent = String(active.maxStreak);
 
-    const maxVal = Math.max(1, ...stats.distribution);
-    els.statsDist.innerHTML = stats.distribution.map((count, idx) => {
+    const combinedPoints = (dailyStats.totalPoints || 0) + (freeStats.totalPoints || 0);
+    els.statTotalPoints.textContent = `${combinedPoints.toLocaleString('pt-BR')} pts`;
+
+    const maxVal = Math.max(1, ...active.distribution);
+    els.statsDist.innerHTML = active.distribution.map((count, idx) => {
       const pct = count > 0 ? Math.max(12, Math.round((count / maxVal) * 100)) : 8;
       const zeroClass = count === 0 ? 'zero' : '';
       return `
@@ -882,8 +955,34 @@
 
     els.btnHelp.addEventListener('click', () => openModal(els.modalHelp));
     els.btnStats.addEventListener('click', () => {
+      state.statsTab = state.mode === 'free' ? 'free' : 'daily';
       renderStatsModal();
       openModal(els.modalStats);
+    });
+
+    els.statsTabDaily.addEventListener('click', () => {
+      state.statsTab = 'daily';
+      Sound.click();
+      renderStatsModal();
+    });
+
+    els.statsTabFree.addEventListener('click', () => {
+      state.statsTab = 'free';
+      Sound.click();
+      renderStatsModal();
+    });
+
+    els.btnHints.addEventListener('click', () => {
+      const match = state.currentMatch;
+      if (match) {
+        const wrongCount = state.guesses.filter(
+          (g) => !(g.home === match.homeScore && g.away === match.awayScore)
+        ).length;
+        state.seenHintsCount = Math.min(wrongCount, 4);
+      }
+      Sound.click();
+      renderHints();
+      openModal(els.modalHints);
     });
 
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
@@ -894,7 +993,7 @@
       });
     });
 
-    [els.modalHelp, els.modalStats].forEach((backdrop) => {
+    [els.modalHelp, els.modalStats, els.modalHints].forEach((backdrop) => {
       backdrop.addEventListener('click', (e) => {
         if (e.target === backdrop) closeModal(backdrop);
       });
@@ -981,6 +1080,7 @@
       if (e.key === 'Escape') {
         closeModal(els.modalHelp);
         closeModal(els.modalStats);
+        closeModal(els.modalHints);
       }
     });
   }

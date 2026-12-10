@@ -50,6 +50,7 @@
       <button id="tab-daily" class="mode-tab active" type="button" data-mode="daily">
         <span class="tab-dot"></span>
         Desafio Diário
+        <span id="daily-points-pill" class="points-pill" title="Pontuação no Desafio Diário">⭐ 0</span>
       </button>
       <button id="tab-free" class="mode-tab" type="button" data-mode="free">
         Modo Livre
@@ -145,9 +146,16 @@
           </div>
         </div>
 
-        <button id="btn-submit" class="btn-primary" type="button">
-          Chutar Placar ⚽
-        </button>
+        <div class="input-actions">
+          <button id="btn-submit" class="btn-primary" type="button">
+            Chutar Placar ⚽
+          </button>
+          <button id="btn-hints" class="btn-hints" type="button" title="Ver dicas progressivas da partida">
+            <span>💡 Dicas</span>
+            <span id="hints-btn-count" class="hints-btn-count">0/4</span>
+            <span id="hints-new-dot" class="hints-new-dot hidden" aria-hidden="true">Nova!</span>
+          </button>
+        </div>
       </section>
 
       <!-- Card de Resultado Final (aparece no lugar dos controles, sem precisar rolar a página) -->
@@ -192,16 +200,24 @@
         </div>
         <div id="attempts-grid" class="attempts-grid"></div>
       </section>
+    </main>
+  </div>
 
-      <!-- Painel de Dicas Progressivas -->
-      <section class="hints-section" aria-label="Dicas da partida">
-        <div class="section-header">
-          <h3>Dicas Progressivas</h3>
+  <!-- Modal: Dicas Progressivas -->
+  <div id="modal-hints" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="hints-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <h2 id="hints-modal-title">💡 Dicas Progressivas</h2>
           <span id="hints-progress" class="hints-progress">0/4 desbloqueadas</span>
         </div>
+        <button class="modal-close" type="button" data-close-modal="modal-hints" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="hints-intro">A cada palpite errado, uma nova dica da partida é revelada automaticamente.</p>
         <div id="hints-list" class="hints-list"></div>
-      </section>
-    </main>
+      </div>
+    </div>
   </div>
 
   <!-- Modal: Como Jogar -->
@@ -252,10 +268,24 @@
   <div id="modal-stats" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="stats-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="stats-title">Estatísticas (Desafio Diário)</h2>
+        <h2 id="stats-title">Estatísticas</h2>
         <button class="modal-close" type="button" data-close-modal="modal-stats" aria-label="Fechar">✕</button>
       </div>
       <div class="modal-body">
+        <div class="stats-tabs" role="tablist" aria-label="Modo das estatísticas">
+          <button id="stats-tab-daily" class="stats-tab active" type="button" role="tab" data-stats-tab="daily">
+            Desafio Diário
+          </button>
+          <button id="stats-tab-free" class="stats-tab" type="button" role="tab" data-stats-tab="free">
+            Modo Livre
+          </button>
+        </div>
+
+        <div class="stats-points-banner">
+          <span id="stat-mode-points-label" class="stats-points-label">Pontuação no Desafio Diário</span>
+          <strong id="stat-mode-points" class="stats-points-val">⭐ 0 pts</strong>
+        </div>
+
         <div class="stats-kpis">
           <div class="kpi">
             <span id="stat-played" class="kpi-val">0</span>
@@ -279,7 +309,7 @@
         <div id="stats-dist" class="stats-dist"></div>
 
         <div class="stats-footer">
-          <span>Pontuação total: <strong id="stat-total-points">0 pts</strong> • Melhor sequência (Livre): <strong id="stat-free-best">0</strong></span>
+          <span>Pontuação geral (Diário + Livre): <strong id="stat-total-points">0 pts</strong></span>
         </div>
       </div>
     </div>
