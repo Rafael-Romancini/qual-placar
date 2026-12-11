@@ -46,7 +46,7 @@
     </header>
 
     <!-- Seletor de Modo -->
-    <nav class="mode-switcher mode-switcher-3" aria-label="Modo de jogo">
+    <nav class="mode-switcher mode-switcher-4" aria-label="Modo de jogo">
       <button id="tab-daily" class="mode-tab active" type="button" data-mode="daily">
         <span class="tab-dot"></span>
         <span>Diário</span>
@@ -55,10 +55,12 @@
       <button id="tab-free" class="mode-tab" type="button" data-mode="free">
         <span>Livre</span>
         <span id="free-streak-pill" class="streak-pill" title="Sequência no Modo Livre">🔥 0</span>
-        <span id="free-points-pill" class="points-pill" title="Pontuação no Modo Livre">⭐ 0</span>
       </button>
       <button id="tab-club" class="mode-tab" type="button" data-mode="club">
-        <span>🛡️ Por Time</span>
+        <span>🛡️ Times</span>
+      </button>
+      <button id="tab-challenge" class="mode-tab" type="button" data-mode="challenge">
+        <span>⚔️ Desafio 4×</span>
       </button>
     </nav>
 
@@ -100,6 +102,45 @@
       <button class="chip" type="button" data-category="libertadores">Libertadores</button>
       <button class="chip" type="button" data-category="champions">Champions</button>
       <button class="chip" type="button" data-category="copa">Copa do Mundo</button>
+    </section>
+
+    <!-- Barra de progresso do Desafio 4x -->
+    <section id="challenge-bar" class="challenge-bar hidden" aria-label="Progresso do Desafio 4x">
+      <div class="challenge-bar-top">
+        <div class="challenge-title-wrap">
+          <strong>⚔️ Desafio 4× <span id="challenge-code-pill" class="challenge-code-pill">#------</span></strong>
+          <span id="challenge-friend-target" class="challenge-target hidden"></span>
+        </div>
+        <div class="challenge-top-actions">
+          <span id="challenge-score-live" class="points-pill">⭐ 0 pts</span>
+          <button id="btn-challenge-copy-link" class="archive-link" type="button" title="Copiar link deste desafio para enviar a um amigo">🔗 Link</button>
+          <button id="btn-challenge-new" class="archive-link archive-link-muted" type="button" title="Gerar nova sequência de 4 partidas">🎲 Nova</button>
+        </div>
+      </div>
+
+      <div id="challenge-steps" class="challenge-steps"></div>
+    </section>
+
+    <!-- Resumo Final do Desafio 4x -->
+    <section id="challenge-summary" class="challenge-summary hidden" aria-live="polite">
+      <div class="challenge-summary-header">
+        <h2>⚔️ Desafio 4× Concluído!</h2>
+        <span id="challenge-summary-code" class="challenge-code-pill">#------</span>
+      </div>
+
+      <div id="challenge-summary-score" class="challenge-summary-score">0 / 1.100 pts</div>
+      <div id="challenge-vs-friend" class="challenge-vs-friend hidden"></div>
+
+      <div id="challenge-summary-list" class="challenge-summary-list"></div>
+
+      <div class="result-actions">
+        <button id="btn-challenge-share" class="btn-primary" type="button">
+          Desafiar Amigo (Copiar Link) ⚔️
+        </button>
+        <button id="btn-challenge-replay" class="btn-secondary" type="button">
+          Nova Série 4× 🎲
+        </button>
+      </div>
     </section>
 
     <!-- Conteúdo Principal -->

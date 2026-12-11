@@ -8,10 +8,17 @@
 
   // Estado em memória
   const state = {
-    mode: 'daily', // 'daily' | 'free' | 'club'
+    mode: 'daily', // 'daily' | 'free' | 'club' | 'challenge'
     category: 'all',
     selectedClub: null,
     clubCatalog: [],
+    challenge: {
+      seed: '',
+      matches: [],
+      index: 0,
+      results: [],
+      friendMeta: null
+    },
     currentMatch: null,
     dataSource: 'espn', // 'espn' | 'offline'
     guesses: [], // [{ home, away }]
@@ -39,6 +46,7 @@
     els.tabDaily = document.getElementById('tab-daily');
     els.tabFree = document.getElementById('tab-free');
     els.tabClub = document.getElementById('tab-club');
+    els.tabChallenge = document.getElementById('tab-challenge');
     els.dailyPointsPill = document.getElementById('daily-points-pill');
     els.freeStreakPill = document.getElementById('free-streak-pill');
     els.freePointsPill = document.getElementById('free-points-pill');
@@ -50,6 +58,20 @@
     els.activeClubCrest = document.getElementById('active-club-crest');
     els.activeClubName = document.getElementById('active-club-name');
     els.btnChangeClub = document.getElementById('btn-change-club');
+    els.challengeBar = document.getElementById('challenge-bar');
+    els.challengeCodePill = document.getElementById('challenge-code-pill');
+    els.challengeFriendTarget = document.getElementById('challenge-friend-target');
+    els.challengeScoreLive = document.getElementById('challenge-score-live');
+    els.btnChallengeCopyLink = document.getElementById('btn-challenge-copy-link');
+    els.btnChallengeNew = document.getElementById('btn-challenge-new');
+    els.challengeSteps = document.getElementById('challenge-steps');
+    els.challengeSummary = document.getElementById('challenge-summary');
+    els.challengeSummaryCode = document.getElementById('challenge-summary-code');
+    els.challengeSummaryScore = document.getElementById('challenge-summary-score');
+    els.challengeVsFriend = document.getElementById('challenge-vs-friend');
+    els.challengeSummaryList = document.getElementById('challenge-summary-list');
+    els.btnChallengeShare = document.getElementById('btn-challenge-share');
+    els.btnChallengeReplay = document.getElementById('btn-challenge-replay');
     els.gameArea = document.getElementById('game-area');
     els.archiveBanner = document.getElementById('archive-banner');
     els.archiveBannerText = document.getElementById('archive-banner-text');
@@ -309,9 +331,12 @@
     els.tabDaily.classList.add('active');
     els.tabFree.classList.remove('active');
     els.tabClub.classList.remove('active');
+    els.tabChallenge.classList.remove('active');
     els.categoryBar.classList.add('hidden');
     els.clubPicker.classList.add('hidden');
     els.activeClubBar.classList.add('hidden');
+    els.challengeBar.classList.add('hidden');
+    els.challengeSummary.classList.add('hidden');
     els.gameArea.classList.remove('hidden');
     els.headerSubtitle.textContent = state.isArchiveDay
       ? `Arquivo • Desafio #${dayNumber} (${displayDate})`
@@ -359,9 +384,12 @@
     els.tabFree.classList.add('active');
     els.tabDaily.classList.remove('active');
     els.tabClub.classList.remove('active');
+    els.tabChallenge.classList.remove('active');
     els.categoryBar.classList.remove('hidden');
     els.clubPicker.classList.add('hidden');
     els.activeClubBar.classList.add('hidden');
+    els.challengeBar.classList.add('hidden');
+    els.challengeSummary.classList.add('hidden');
     els.gameArea.classList.remove('hidden');
     els.archiveBanner.classList.add('hidden');
     els.headerSubtitle.textContent = 'Modo Livre • Partidas Reais';
@@ -448,9 +476,12 @@
     els.tabClub.classList.add('active');
     els.tabDaily.classList.remove('active');
     els.tabFree.classList.remove('active');
+    els.tabChallenge.classList.remove('active');
     els.categoryBar.classList.add('hidden');
     els.archiveBanner.classList.add('hidden');
     els.activeClubBar.classList.add('hidden');
+    els.challengeBar.classList.add('hidden');
+    els.challengeSummary.classList.add('hidden');
     els.gameArea.classList.add('hidden');
     els.clubPicker.classList.remove('hidden');
     els.headerSubtitle.textContent = 'Por Time • Escolha um Clube';
@@ -476,9 +507,12 @@
     els.tabClub.classList.add('active');
     els.tabDaily.classList.remove('active');
     els.tabFree.classList.remove('active');
+    els.tabChallenge.classList.remove('active');
     els.categoryBar.classList.add('hidden');
     els.archiveBanner.classList.add('hidden');
     els.clubPicker.classList.add('hidden');
+    els.challengeBar.classList.add('hidden');
+    els.challengeSummary.classList.add('hidden');
     els.activeClubBar.classList.remove('hidden');
     els.gameArea.classList.remove('hidden');
 
@@ -536,6 +570,210 @@
     setLoading(false);
     resetInputs();
     renderAll();
+  }
+
+  // === MODO DESAFIO 4x (1 Fácil, 1 Médio, 1 Difícil, 1 Lendário) ===
+  function getChallengeUrl(seed, includeMyScore) {
+    const base = `${window.location.origin}${window.location.pathname}`;
+    const params = new URLSearchParams();
+    params.set('desafio', seed);
+    if (includeMyScore) {
+      const total = getChallengeTotalPoints();
+      params.set('meta', String(total));
+    }
+    return `${base}?${params.toString()}`;
+  }
+
+  function getChallengeTotalPoints() {
+    return state.challenge.results.reduce((acc, r) => acc + (r ? r.points : 0), 0);
+  }
+
+  function renderChallengeBar() {
+    if (state.mode !== 'challenge') return;
+    const ch = state.challenge;
+    els.challengeCodePill.textContent = `#${ch.seed}`;
+    els.challengeScoreLive.textContent = `⭐ ${getChallengeTotalPoints().toLocaleString('pt-BR')} pts`;
+
+    if (ch.friendMeta !== null && !Number.isNaN(ch.friendMeta)) {
+      els.challengeFriendTarget.textContent = `🎯 Meta do amigo: ${ch.friendMeta.toLocaleString('pt-BR')} pts`;
+      els.challengeFriendTarget.classList.remove('hidden');
+    } else {
+      els.challengeFriendTarget.classList.add('hidden');
+    }
+
+    const stepDefs = [
+      { icon: '🟢', label: 'Fácil' },
+      { icon: '🟡', label: 'Médio' },
+      { icon: '🟠', label: 'Difícil' },
+      { icon: '🔴', label: 'Lendário' }
+    ];
+
+    els.challengeSteps.innerHTML = stepDefs.map((def, idx) => {
+      const res = ch.results[idx];
+      let cls = 'challenge-step';
+      let sub = `Rodada ${idx + 1}`;
+      if (res) {
+        cls += res.won ? ' won' : ' lost';
+        sub = res.won ? `✓ +${res.points}` : '✕ 0 pts';
+      } else if (idx === ch.index) {
+        cls += ' current';
+        sub = 'Jogando';
+      }
+      return `
+        <div class="${cls}">
+          <span>${def.icon} ${def.label}</span>
+          <span class="challenge-step-pts">${sub}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function showChallengeSummary() {
+    const ch = state.challenge;
+    const totalPts = getChallengeTotalPoints();
+    const hits = ch.results.filter((r) => r && r.won).length;
+
+    els.gameArea.classList.add('hidden');
+    els.challengeSummary.classList.remove('hidden');
+    els.challengeSummaryCode.textContent = `#${ch.seed}`;
+    els.challengeSummaryScore.textContent = `⭐ ${totalPts.toLocaleString('pt-BR')} / 1.100 pts (${hits}/4)`;
+
+    if (ch.friendMeta !== null && !Number.isNaN(ch.friendMeta)) {
+      els.challengeVsFriend.classList.remove('hidden', 'beat', 'tie', 'behind');
+      if (totalPts > ch.friendMeta) {
+        els.challengeVsFriend.classList.add('beat');
+        els.challengeVsFriend.textContent = `🏆 Você superou seu amigo! (${totalPts} × ${ch.friendMeta} pts)`;
+        launchConfetti();
+      } else if (totalPts === ch.friendMeta) {
+        els.challengeVsFriend.classList.add('tie');
+        els.challengeVsFriend.textContent = `🤝 Empate exato com seu amigo! (${totalPts} pts)`;
+      } else {
+        els.challengeVsFriend.classList.add('behind');
+        els.challengeVsFriend.textContent = `😅 Seu amigo ainda lidera (${ch.friendMeta} × ${totalPts} pts)`;
+      }
+    } else {
+      els.challengeVsFriend.classList.add('hidden');
+      if (hits >= 3) launchConfetti();
+    }
+
+    els.challengeSummaryList.innerHTML = ch.matches.map((m, idx) => {
+      const res = ch.results[idx] || { won: false, attempts: 5, points: 0 };
+      const diff = m.difficulty || Api.computeDifficulty(m);
+      const rightClass = res.won ? 'win' : 'loss';
+      const rightText = res.won
+        ? `✅ ${res.attempts}/5 • +${res.points} pts`
+        : '❌ X/5 • 0 pts';
+      return `
+        <div class="challenge-summary-item">
+          <div class="challenge-summary-match">
+            <strong>${diff.icon} ${diff.label} • ${m.home.name} ${m.homeScore} × ${m.awayScore} ${m.away.name}</strong>
+            <small>${m.competition} (${m.year})</small>
+          </div>
+          <span class="challenge-summary-right ${rightClass}">${rightText}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function buildChallengeShareText() {
+    const ch = state.challenge;
+    const totalPts = getChallengeTotalPoints();
+    const hits = ch.results.filter((r) => r && r.won).length;
+    const lines = [
+      `⚔️ Qual Placar? — Desafio 4× (#${ch.seed})`,
+      `🏆 Fiz ${totalPts.toLocaleString('pt-BR')} / 1.100 pts (${hits}/4 acertos)`,
+      ''
+    ];
+
+    ch.matches.forEach((m, idx) => {
+      const res = ch.results[idx];
+      const diff = m.difficulty || Api.computeDifficulty(m);
+      if (res) {
+        const status = res.won ? `✅ (${res.attempts}/5 • +${res.points} pts)` : '❌ (X/5 • 0 pts)';
+        lines.push(`${diff.icon} ${diff.label}: ${status}`);
+      }
+    });
+
+    if (window.location.protocol.startsWith('http')) {
+      lines.push('', 'Bate esse placar nas MESMAS 4 partidas:', getChallengeUrl(ch.seed, true));
+    } else {
+      lines.push('', `Código do desafio: #${ch.seed}`);
+    }
+
+    return lines.join('\n');
+  }
+
+  async function loadChallengeMode(customSeed, friendMeta) {
+    const token = ++state.loadToken;
+    state.mode = 'challenge';
+
+    const seed = (customSeed || Api.generateChallengeSeed()).toUpperCase();
+    const parsedMeta = friendMeta != null && !Number.isNaN(Number(friendMeta)) ? Number(friendMeta) : null;
+
+    els.tabChallenge.classList.add('active');
+    els.tabDaily.classList.remove('active');
+    els.tabFree.classList.remove('active');
+    els.tabClub.classList.remove('active');
+    els.categoryBar.classList.add('hidden');
+    els.archiveBanner.classList.add('hidden');
+    els.clubPicker.classList.add('hidden');
+    els.activeClubBar.classList.add('hidden');
+    els.challengeSummary.classList.add('hidden');
+    els.challengeBar.classList.remove('hidden');
+    els.gameArea.classList.remove('hidden');
+    els.headerSubtitle.textContent = `Desafio 4× • #${seed}`;
+
+    // Atualiza URL com ?desafio=SEED para facilitar compartilhar
+    if (window.location.protocol.startsWith('http')) {
+      const params = new URLSearchParams();
+      params.set('desafio', seed);
+      if (parsedMeta !== null) params.set('meta', String(parsedMeta));
+      window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}`);
+    }
+
+    state.challenge = {
+      seed,
+      matches: [],
+      index: 0,
+      results: [],
+      friendMeta: parsedMeta
+    };
+    renderChallengeBar();
+
+    setLoading(true);
+    const { matches, source } = await Api.getChallengeSet(seed);
+    if (token !== state.loadToken) return;
+
+    state.dataSource = source;
+    state.challenge.matches = matches;
+    state.challenge.index = 0;
+    state.challenge.results = [];
+    state.currentMatch = matches[0];
+    state.guesses = [];
+    state.status = 'playing';
+    state.seenHintsCount = 0;
+
+    setLoading(false);
+    resetInputs();
+    renderChallengeBar();
+    renderAll();
+  }
+
+  function advanceChallengeRound() {
+    const ch = state.challenge;
+    if (ch.index + 1 < ch.matches.length) {
+      ch.index += 1;
+      state.currentMatch = ch.matches[ch.index];
+      state.guesses = [];
+      state.status = 'playing';
+      state.seenHintsCount = 0;
+      resetInputs();
+      renderChallengeBar();
+      renderAll();
+    } else {
+      renderChallengeBar();
+      showChallengeSummary();
+    }
   }
 
   function resetInputs() {
@@ -787,6 +1025,16 @@
         startCountdown();
         els.btnNextAction.textContent = 'Jogar Modo Livre 🎲';
       }
+    } else if (state.mode === 'challenge') {
+      els.dailyCountdown.classList.add('hidden');
+      const nextIdx = state.challenge.index + 1;
+      if (nextIdx < state.challenge.matches.length) {
+        els.btnNextAction.textContent = nextIdx === state.challenge.matches.length - 1
+          ? 'Rodada Final (4/4) 🔥'
+          : `Próxima Rodada (${nextIdx + 1}/4) →`;
+      } else {
+        els.btnNextAction.textContent = 'Ver Placar Final 🏆';
+      }
     } else {
       els.dailyCountdown.classList.add('hidden');
       els.btnNextAction.textContent = 'Próxima Partida ⚽';
@@ -869,6 +1117,14 @@
 
     if (state.mode === 'daily') {
       Storage.recordDailyResult(state.dateKey, won, state.guesses.length, earned, !state.isArchiveDay);
+    } else if (state.mode === 'challenge') {
+      state.challenge.results[state.challenge.index] = {
+        match: state.currentMatch,
+        won,
+        attempts: state.guesses.length,
+        points: earned
+      };
+      renderChallengeBar();
     } else {
       const freeStats = Storage.getFreeStats();
       if (!freeStats.playedIds.includes(state.currentMatch.id)) {
@@ -1172,13 +1428,64 @@
     els.tabFree.addEventListener('click', () => {
       if (state.mode !== 'free') {
         Sound.click();
+        if (window.location.search) {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
         loadFreeMode(true);
       }
     });
 
     els.tabClub.addEventListener('click', () => {
       Sound.click();
+      if (window.location.search) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
       openClubPicker();
+    });
+
+    els.tabChallenge.addEventListener('click', () => {
+      Sound.click();
+      if (state.mode === 'challenge' && state.challenge.matches.length === 4) {
+        return;
+      }
+      loadChallengeMode();
+    });
+
+    els.btnChallengeCopyLink.addEventListener('click', () => {
+      Sound.click();
+      const url = window.location.protocol.startsWith('http')
+        ? getChallengeUrl(state.challenge.seed, false)
+        : `#${state.challenge.seed}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url)
+          .then(() => showToast('Link do Desafio 4× copiado! 🔗'))
+          .catch(() => fallbackCopy(url));
+      } else {
+        fallbackCopy(url);
+      }
+    });
+
+    els.btnChallengeNew.addEventListener('click', () => {
+      Sound.click();
+      loadChallengeMode();
+    });
+
+    els.btnChallengeShare.addEventListener('click', () => {
+      Sound.click();
+      const text = buildChallengeShareText();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text)
+          .then(() => showToast('Desafio e link copiados! Envie pro seu amigo ⚔️'))
+          .catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    });
+
+    els.btnChallengeReplay.addEventListener('click', () => {
+      Sound.click();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      loadChallengeMode();
     });
 
     els.btnChangeClub.addEventListener('click', () => {
@@ -1245,6 +1552,10 @@
         return;
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (state.mode === 'challenge') {
+        advanceChallengeRound();
+        return;
+      }
       if (state.mode === 'club' && state.selectedClub) {
         loadClubMode(state.selectedClub.key, true);
         return;
@@ -1264,7 +1575,17 @@
   function init() {
     cacheDom();
     bindEvents();
-    loadDailyMode(getDateInfoFromUrl());
+
+    const params = new URLSearchParams(window.location.search);
+    const desafioSeed = params.get('desafio');
+    const desafioMeta = params.get('meta');
+
+    if (desafioSeed && /^[a-zA-Z0-9]{3,12}$/.test(desafioSeed)) {
+      loadChallengeMode(desafioSeed, desafioMeta);
+    } else {
+      loadDailyMode(getDateInfoFromUrl());
+    }
+
     // Pré-carrega os escudos oficiais dos 25 clubes em segundo plano
     Api.getFeaturedClubs().then((clubs) => {
       if (clubs && clubs.some((c) => c.logo)) {

@@ -935,12 +935,221 @@
     };
   }
 
+  // Pools determinísticos por faixa de dificuldade (temporadas encerradas = 100% imutáveis)
+  const CHALLENGE_POOLS = {
+    easy: [
+      { type: 'date', slug: 'fifa.world', date: '20221218' },
+      { type: 'date', slug: 'fifa.world', date: '20221214' },
+      { type: 'date', slug: 'fifa.world', date: '20221213' },
+      { type: 'date', slug: 'fifa.world', date: '20180715' },
+      { type: 'date', slug: 'fifa.world', date: '20140713' },
+      { type: 'date', slug: 'fifa.world', date: '20140708' },
+      { type: 'date', slug: 'uefa.champions', date: '20250531' },
+      { type: 'date', slug: 'uefa.champions', date: '20240601' },
+      { type: 'date', slug: 'uefa.champions', date: '20230610' },
+      { type: 'date', slug: 'uefa.champions', date: '20220528' },
+      { type: 'date', slug: 'uefa.champions', date: '20210529' },
+      { type: 'date', slug: 'uefa.champions', date: '20200823' },
+      { type: 'date', slug: 'uefa.champions', date: '20190601' },
+      { type: 'date', slug: 'conmebol.libertadores', date: '20251129' },
+      { type: 'date', slug: 'conmebol.libertadores', date: '20241130' },
+      { type: 'date', slug: 'conmebol.libertadores', date: '20231104' },
+      { type: 'date', slug: 'conmebol.libertadores', date: '20221029' },
+      { type: 'date', slug: 'conmebol.libertadores', date: '20211127' },
+      { type: 'date', slug: 'conmebol.libertadores', date: '20191123' }
+    ],
+    medium: [
+      { type: 'date', slug: 'uefa.champions', date: '20250507' },
+      { type: 'date', slug: 'uefa.champions', date: '20250416' },
+      { type: 'date', slug: 'uefa.champions', date: '20240508' },
+      { type: 'date', slug: 'uefa.champions', date: '20240417' },
+      { type: 'date', slug: 'uefa.champions', date: '20230517' },
+      { type: 'date', slug: 'uefa.champions', date: '20230419' },
+      { type: 'date', slug: 'uefa.champions', date: '20220504' },
+      { type: 'date', slug: 'uefa.champions', date: '20200814' },
+      { type: 'date', slug: 'conmebol.libertadores', date: '20241030' },
+      { type: 'date', slug: 'conmebol.libertadores', date: '20240925' },
+      { type: 'date', slug: 'conmebol.libertadores', date: '20231004' },
+      { type: 'date', slug: 'conmebol.libertadores', date: '20220907' },
+      { type: 'date', slug: 'fifa.world', date: '20221210' },
+      { type: 'date', slug: 'fifa.world', date: '20221209' },
+      { type: 'date', slug: 'fifa.world', date: '20221206' },
+      { type: 'date', slug: 'fifa.world', date: '20180707' }
+    ],
+    hard: [
+      { type: 'club', league: 'bra.1', seasons: [2025, 2024] },
+      { type: 'club', league: 'bra.copa_do_brazil', seasons: [2025, 2024, 2023] },
+      { type: 'date', slug: 'bra.1', date: '20251130' },
+      { type: 'date', slug: 'bra.1', date: '20251019' },
+      { type: 'date', slug: 'bra.1', date: '20241208' },
+      { type: 'date', slug: 'bra.1', date: '20241026' }
+    ],
+    legend: [
+      { type: 'club', league: 'bra.1', seasons: [2022, 2021, 2020, 2019, 2018, 2017] },
+      { type: 'date', slug: 'bra.1', date: '20221113' },
+      { type: 'date', slug: 'bra.1', date: '20211209' },
+      { type: 'date', slug: 'bra.1', date: '20191208' },
+      { type: 'date', slug: 'bra.1', date: '20181202' }
+    ]
+  };
+
+  function seedToNumber(seedStr) {
+    const str = String(seedStr || 'QP2026').toUpperCase();
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function generateChallengeSeed() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    for (let i = 0; i < 6; i++) {
+      out += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return out;
+  }
+
+  const TIER_META = {
+    easy: { tier: 'easy', label: 'Fácil', icon: '🟢', basePoints: 100 },
+    medium: { tier: 'medium', label: 'Médio', icon: '🟡', basePoints: 200 },
+    hard: { tier: 'hard', label: 'Difícil', icon: '🟠', basePoints: 300 },
+    legend: { tier: 'legend', label: 'Lendário', icon: '🔴', basePoints: 500 }
+  };
+
+  async function fetchChallengeMatchForTier(tier, seedNum, usedIds) {
+    const pool = CHALLENGE_POOLS[tier] || [];
+    const brClubs = FEATURED_CLUBS.filter((c) => c.group === 'brasil');
+    const tierOffset = tier === 'easy' ? 11 : tier === 'medium' ? 29 : tier === 'hard' ? 47 : 71;
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const h = deterministicHash(seedNum + tierOffset * 101 + attempt * 17);
+      const spec = pool[h % pool.length];
+      let parsed = [];
+
+      if (spec.type === 'date') {
+        const leagueMeta = LEAGUES.find((l) => l.slug === spec.slug) || { slug: spec.slug, category: 'brasil', label: spec.slug };
+        const json = await fetchJson(`${BASE_URL}/${spec.slug}/scoreboard?dates=${spec.date}`);
+        if (json && Array.isArray(json.events)) {
+          const leagueSeasonType = json.leagues && json.leagues[0] && json.leagues[0].season && json.leagues[0].season.type && json.leagues[0].season.type.name;
+          parsed = json.events
+            .map((ev) => parseEvent(ev, leagueMeta, leagueSeasonType))
+            .filter(Boolean);
+        }
+      } else if (spec.type === 'club') {
+        const club = brClubs[deterministicHash(seedNum + attempt * 31 + tierOffset) % brClubs.length];
+        const season = spec.seasons[deterministicHash(seedNum + attempt * 19 + tierOffset) % spec.seasons.length];
+        const metaInfo = EXTRA_LEAGUE_LABELS[spec.league] || { category: 'brasil', label: spec.league };
+        const leagueMeta = { slug: spec.league, category: metaInfo.category, label: metaInfo.label };
+        const json = await fetchJson(`${BASE_URL}/${spec.league}/teams/${club.espnId}/schedule?season=${season}`);
+        if (json && Array.isArray(json.events)) {
+          const leagueSeasonType = json.league && json.league.season && json.league.season.type && json.league.season.type.name;
+          parsed = json.events
+            .map((ev) => parseEvent(ev, leagueMeta, leagueSeasonType, { skipCompetitionFilter: true }))
+            .filter(Boolean);
+        }
+      }
+
+      parsed = parsed
+        .filter((m) => !usedIds.has(m.id))
+        .sort((a, b) => a.id.localeCompare(b.id));
+
+      if (parsed.length === 0) continue;
+
+      // Prefere partidas que naturalmente caem exatamente no tier desejado
+      const exactTier = parsed.filter((m) => m.difficulty && m.difficulty.tier === tier);
+      const candidates = exactTier.length > 0 ? exactTier : parsed;
+      const chosen = candidates[deterministicHash(seedNum + attempt * 59 + tierOffset) % candidates.length];
+
+      // Garante que o selo e pontuação da rodada correspondam à faixa do Desafio 4x
+      const meta = TIER_META[tier];
+      return {
+        ...chosen,
+        difficulty: {
+          ...chosen.difficulty,
+          tier: meta.tier,
+          label: meta.label,
+          icon: meta.icon,
+          basePoints: meta.basePoints
+        }
+      };
+    }
+
+    return null;
+  }
+
+  // DESAFIO 4x: gera exatamente 4 partidas (1 Fácil, 1 Médio, 1 Difícil, 1 Lendário) a partir de um código
+  async function getChallengeSet(seedStr) {
+    const cleanSeed = String(seedStr || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) || generateChallengeSeed();
+    const cacheKey = `challenge_set_${cleanSeed}`;
+    const cached = readSessionCache(cacheKey);
+    if (cached && cached.length === 4) {
+      return { seed: cleanSeed, matches: cached, source: 'espn' };
+    }
+
+    const seedNum = seedToNumber(cleanSeed);
+    const tiers = ['easy', 'medium', 'hard', 'legend'];
+    const usedIds = new Set();
+    const results = [];
+
+    // Busca em paralelo os 4 níveis (cada um com offset diferente para não colidir)
+    const fetched = await Promise.all(
+      tiers.map((tier) => fetchChallengeMatchForTier(tier, seedNum, usedIds))
+    );
+
+    fetched.forEach((m) => {
+      if (m && !usedIds.has(m.id)) {
+        usedIds.add(m.id);
+        results.push(m);
+      }
+    });
+
+    if (results.length === 4) {
+      writeSessionCache(cacheKey, results);
+      return { seed: cleanSeed, matches: results, source: 'espn' };
+    }
+
+    // Fallback offline determinístico (1 de cada faixa)
+    const fallbackPool = (global.QualPlacar.MATCHES || [])
+      .map((m) => ({ ...m, difficulty: m.difficulty || computeDifficulty(m) }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+
+    const fallbackSet = [];
+    const usedFallback = new Set();
+    tiers.forEach((tier, idx) => {
+      const avail = fallbackPool.filter((m) => !usedFallback.has(m.id));
+      const exact = avail.filter((m) => m.difficulty.tier === tier);
+      const list = exact.length ? exact : avail;
+      const picked = list[deterministicHash(seedNum + idx * 43) % list.length];
+      if (picked) {
+        usedFallback.add(picked.id);
+        const meta = TIER_META[tier];
+        fallbackSet.push({
+          ...picked,
+          difficulty: {
+            ...picked.difficulty,
+            tier: meta.tier,
+            label: meta.label,
+            icon: meta.icon,
+            basePoints: meta.basePoints
+          }
+        });
+      }
+    });
+
+    return { seed: cleanSeed, matches: fallbackSet, source: 'offline' };
+  }
+
   global.QualPlacar = global.QualPlacar || {};
   global.QualPlacar.Api = {
     getDailyMatch,
     getMatchesByCategory,
     getFeaturedClubs,
     getMatchesForClub,
+    getChallengeSet,
+    generateChallengeSeed,
     computeDifficulty,
     clearCache,
     LEAGUES,
