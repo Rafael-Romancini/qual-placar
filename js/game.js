@@ -8,8 +8,10 @@
 
   // Estado em memória
   const state = {
-    mode: 'daily', // 'daily' | 'free'
+    mode: 'daily', // 'daily' | 'free' | 'club'
     category: 'all',
+    selectedClub: null,
+    clubCatalog: [],
     currentMatch: null,
     dataSource: 'espn', // 'espn' | 'offline'
     guesses: [], // [{ home, away }]
@@ -36,10 +38,19 @@
 
     els.tabDaily = document.getElementById('tab-daily');
     els.tabFree = document.getElementById('tab-free');
+    els.tabClub = document.getElementById('tab-club');
     els.dailyPointsPill = document.getElementById('daily-points-pill');
     els.freeStreakPill = document.getElementById('free-streak-pill');
     els.freePointsPill = document.getElementById('free-points-pill');
     els.categoryBar = document.getElementById('category-bar');
+    els.clubPicker = document.getElementById('club-picker');
+    els.clubGridBrasil = document.getElementById('club-grid-brasil');
+    els.clubGridEuropa = document.getElementById('club-grid-europa');
+    els.activeClubBar = document.getElementById('active-club-bar');
+    els.activeClubCrest = document.getElementById('active-club-crest');
+    els.activeClubName = document.getElementById('active-club-name');
+    els.btnChangeClub = document.getElementById('btn-change-club');
+    els.gameArea = document.getElementById('game-area');
     els.archiveBanner = document.getElementById('archive-banner');
     els.archiveBannerText = document.getElementById('archive-banner-text');
 
@@ -297,7 +308,11 @@
 
     els.tabDaily.classList.add('active');
     els.tabFree.classList.remove('active');
+    els.tabClub.classList.remove('active');
     els.categoryBar.classList.add('hidden');
+    els.clubPicker.classList.add('hidden');
+    els.activeClubBar.classList.add('hidden');
+    els.gameArea.classList.remove('hidden');
     els.headerSubtitle.textContent = state.isArchiveDay
       ? `Arquivo • Desafio #${dayNumber} (${displayDate})`
       : `Desafio Diário #${dayNumber}`;
@@ -343,7 +358,11 @@
 
     els.tabFree.classList.add('active');
     els.tabDaily.classList.remove('active');
+    els.tabClub.classList.remove('active');
     els.categoryBar.classList.remove('hidden');
+    els.clubPicker.classList.add('hidden');
+    els.activeClubBar.classList.add('hidden');
+    els.gameArea.classList.remove('hidden');
     els.archiveBanner.classList.add('hidden');
     els.headerSubtitle.textContent = 'Modo Livre • Partidas Reais';
 
@@ -365,6 +384,147 @@
 
     state.dataSource = source;
 
+    if (forceNewMatch || !state.currentMatch || state.status !== 'playing') {
+      state.currentMatch = pickFreeMatchFromPool(matches);
+      state.guesses = [];
+      state.status = 'playing';
+      state.seenHintsCount = 0;
+    }
+
+    state.seenHintsCount = state.guesses.length;
+    setLoading(false);
+    resetInputs();
+    renderAll();
+  }
+
+  function renderClubGrid(clubs) {
+    function buildCards(list) {
+      return list.map((club) => {
+        const crestContent = club.logo
+          ? `<img src="${club.logo}" alt="${club.name}" loading="lazy" />`
+          : club.code;
+        const logoClass = club.logo ? ' has-logo' : '';
+        return `
+          <button type="button" class="club-card" data-club-key="${club.key}" title="Jogar partidas de ${club.name}">
+            <div class="club-card-crest${logoClass}" style="--crest-primary:${club.primary};--crest-secondary:${club.secondary};--crest-text:${club.text}">
+              ${crestContent}
+            </div>
+            <span class="club-card-name">${club.name}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    const brClubs = clubs.filter((c) => c.group === 'brasil');
+    const euClubs = clubs.filter((c) => c.group === 'europa');
+    els.clubGridBrasil.innerHTML = buildCards(brClubs);
+    els.clubGridEuropa.innerHTML = buildCards(euClubs);
+
+    // Fallback caso alguma imagem falhe ao carregar
+    els.clubPicker.querySelectorAll('.club-card-crest img').forEach((img) => {
+      img.addEventListener('error', () => {
+        const card = img.closest('.club-card');
+        const key = card && card.getAttribute('data-club-key');
+        const club = clubs.find((c) => c.key === key);
+        const crest = img.parentElement;
+        if (crest && club) {
+          crest.classList.remove('has-logo');
+          crest.textContent = club.code;
+        }
+      });
+    });
+
+    els.clubPicker.querySelectorAll('.club-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const key = card.getAttribute('data-club-key');
+        Sound.click();
+        loadClubMode(key, true);
+      });
+    });
+  }
+
+  async function openClubPicker() {
+    state.mode = 'club';
+    els.tabClub.classList.add('active');
+    els.tabDaily.classList.remove('active');
+    els.tabFree.classList.remove('active');
+    els.categoryBar.classList.add('hidden');
+    els.archiveBanner.classList.add('hidden');
+    els.activeClubBar.classList.add('hidden');
+    els.gameArea.classList.add('hidden');
+    els.clubPicker.classList.remove('hidden');
+    els.headerSubtitle.textContent = 'Por Time • Escolha um Clube';
+
+    // Renderiza imediatamente e busca os escudos oficiais da ESPN caso ainda não tenham carregado
+    const hasLogos = state.clubCatalog.some((c) => c.logo);
+    if (!hasLogos) {
+      renderClubGrid(Api.FEATURED_CLUBS);
+      const enriched = await Api.getFeaturedClubs();
+      state.clubCatalog = enriched;
+      if (state.mode === 'club' && !els.clubPicker.classList.contains('hidden')) {
+        renderClubGrid(enriched);
+      }
+    } else {
+      renderClubGrid(state.clubCatalog);
+    }
+  }
+
+  async function loadClubMode(clubKey, forceNewMatch) {
+    const token = ++state.loadToken;
+    state.mode = 'club';
+
+    els.tabClub.classList.add('active');
+    els.tabDaily.classList.remove('active');
+    els.tabFree.classList.remove('active');
+    els.categoryBar.classList.add('hidden');
+    els.archiveBanner.classList.add('hidden');
+    els.clubPicker.classList.add('hidden');
+    els.activeClubBar.classList.remove('hidden');
+    els.gameArea.classList.remove('hidden');
+
+    const baseClub = (state.clubCatalog.length ? state.clubCatalog : Api.FEATURED_CLUBS).find((c) => c.key === clubKey);
+    if (baseClub) {
+      state.selectedClub = baseClub;
+      els.activeClubName.textContent = baseClub.name;
+      els.headerSubtitle.textContent = `Por Time • ${baseClub.name}`;
+      if (baseClub.logo) {
+        els.activeClubCrest.innerHTML = `<img src="${baseClub.logo}" alt="${baseClub.name}" />`;
+      } else {
+        els.activeClubCrest.textContent = baseClub.code;
+      }
+    }
+
+    setLoading(true);
+    let { matches, source, club } = await Api.getMatchesForClub(clubKey, false);
+    if (token !== state.loadToken) return;
+
+    if (club) {
+      state.selectedClub = club;
+      els.activeClubName.textContent = club.name;
+      if (club.logo) {
+        els.activeClubCrest.innerHTML = `<img src="${club.logo}" alt="${club.name}" />`;
+      }
+    }
+
+    if (source === 'espn') {
+      const freeStats = Storage.getFreeStats();
+      const unplayedCount = matches.filter((m) => !freeStats.playedIds.includes(m.id)).length;
+      if (unplayedCount <= 2) {
+        const more = await Api.getMatchesForClub(clubKey, true);
+        if (token !== state.loadToken) return;
+        matches = more.matches;
+        source = more.source;
+      }
+    }
+
+    if (!matches || matches.length === 0) {
+      setLoading(false);
+      showToast('Nenhuma partida encontrada para esse clube agora.');
+      openClubPicker();
+      return;
+    }
+
+    state.dataSource = source;
     if (forceNewMatch || !state.currentMatch || state.status !== 'playing') {
       state.currentMatch = pickFreeMatchFromPool(matches);
       state.guesses = [];
@@ -743,7 +903,9 @@
     const ptsText = state.status === 'won' ? ` • +${calculateEarnedPoints(match, state.guesses.length)} pts` : '';
     const title = state.mode === 'daily'
       ? `⚽ Qual Placar? #${state.dailyNumber} (${scoreLine})${ptsText}`
-      : `⚽ Qual Placar? — Modo Livre (${scoreLine})${ptsText}`;
+      : state.mode === 'club' && state.selectedClub
+        ? `⚽ Qual Placar? — ${state.selectedClub.name} (${scoreLine})${ptsText}`
+        : `⚽ Qual Placar? — Modo Livre (${scoreLine})${ptsText}`;
 
     const matchInfo = `${match.home.name} × ${match.away.name} (${match.competition} ${match.year}) • ${diff.icon} ${diff.label}`;
     const gridLines = state.guesses.map((g) => {
@@ -1014,6 +1176,16 @@
       }
     });
 
+    els.tabClub.addEventListener('click', () => {
+      Sound.click();
+      openClubPicker();
+    });
+
+    els.btnChangeClub.addEventListener('click', () => {
+      Sound.click();
+      openClubPicker();
+    });
+
     els.categoryBar.querySelectorAll('.chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         const cat = chip.getAttribute('data-category');
@@ -1058,6 +1230,8 @@
         showToast('Tentando conectar à API...');
         if (state.mode === 'daily') {
           loadDailyMode();
+        } else if (state.mode === 'club' && state.selectedClub) {
+          loadClubMode(state.selectedClub.key, true);
         } else {
           loadFreeMode(true);
         }
@@ -1071,6 +1245,10 @@
         return;
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (state.mode === 'club' && state.selectedClub) {
+        loadClubMode(state.selectedClub.key, true);
+        return;
+      }
       loadFreeMode(true);
     });
 
@@ -1087,6 +1265,12 @@
     cacheDom();
     bindEvents();
     loadDailyMode(getDateInfoFromUrl());
+    // Pré-carrega os escudos oficiais dos 25 clubes em segundo plano
+    Api.getFeaturedClubs().then((clubs) => {
+      if (clubs && clubs.some((c) => c.logo)) {
+        state.clubCatalog = clubs;
+      }
+    });
   }
 
   document.addEventListener('DOMContentLoaded', init);

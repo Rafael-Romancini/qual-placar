@@ -46,18 +46,51 @@
     </header>
 
     <!-- Seletor de Modo -->
-    <nav class="mode-switcher" aria-label="Modo de jogo">
+    <nav class="mode-switcher mode-switcher-3" aria-label="Modo de jogo">
       <button id="tab-daily" class="mode-tab active" type="button" data-mode="daily">
         <span class="tab-dot"></span>
-        Desafio Diário
+        <span>Diário</span>
         <span id="daily-points-pill" class="points-pill" title="Pontuação no Desafio Diário">⭐ 0</span>
       </button>
       <button id="tab-free" class="mode-tab" type="button" data-mode="free">
-        Modo Livre
+        <span>Livre</span>
         <span id="free-streak-pill" class="streak-pill" title="Sequência no Modo Livre">🔥 0</span>
         <span id="free-points-pill" class="points-pill" title="Pontuação no Modo Livre">⭐ 0</span>
       </button>
+      <button id="tab-club" class="mode-tab" type="button" data-mode="club">
+        <span>🛡️ Por Time</span>
+      </button>
     </nav>
+
+    <!-- Seletor visual de clubes (Modo Por Time) -->
+    <section id="club-picker" class="club-picker hidden" aria-label="Escolher clube">
+      <div class="club-picker-header">
+        <h2>Escolha um Clube</h2>
+        <p>Jogue apenas partidas oficiais do time selecionado</p>
+      </div>
+
+      <div class="club-group">
+        <h3 class="club-group-title">🇧🇷 G12 do Brasil</h3>
+        <div id="club-grid-brasil" class="club-grid"></div>
+      </div>
+
+      <div class="club-group">
+        <h3 class="club-group-title">🌍 Gigantes Internacionais</h3>
+        <div id="club-grid-europa" class="club-grid"></div>
+      </div>
+    </section>
+
+    <!-- Barra do clube selecionado (Modo Por Time) -->
+    <section id="active-club-bar" class="active-club-bar hidden" aria-label="Clube selecionado">
+      <div class="active-club-info">
+        <div id="active-club-crest" class="active-club-crest"></div>
+        <div>
+          <span class="active-club-label">Jogando apenas partidas de</span>
+          <strong id="active-club-name">Clube</strong>
+        </div>
+      </div>
+      <button id="btn-change-club" class="archive-link" type="button">Trocar Time</button>
+    </section>
 
     <!-- Filtros (somente no Modo Livre) -->
     <section id="category-bar" class="category-bar hidden" aria-label="Filtrar campeonato">
@@ -70,7 +103,7 @@
     </section>
 
     <!-- Conteúdo Principal -->
-    <main class="main-content">
+    <main id="game-area" class="main-content">
       <!-- Aviso de dia anterior (Arquivo) -->
       <div id="archive-banner" class="archive-banner hidden">
         <span id="archive-banner-text">📅 Jogando desafio anterior</span>

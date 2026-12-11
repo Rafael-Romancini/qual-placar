@@ -2,11 +2,12 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v9_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v14_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
   const usedDatesByLeague = new Map();
+  const usedSeasonsByClub = new Map();
 
   const LEAGUES = [
     { slug: 'bra.1', category: 'brasil', label: 'Brasileirão Série A' },
@@ -14,6 +15,62 @@
     { slug: 'conmebol.libertadores', category: 'libertadores', label: 'Copa Libertadores' },
     { slug: 'uefa.champions', category: 'champions', label: 'Champions League' },
     { slug: 'fifa.world', category: 'copa', label: 'Copa do Mundo' }
+  ];
+
+  function espnLogoUrl(id) {
+    return `https://a.espncdn.com/i/teamlogos/soccer/500/${id}.png`;
+  }
+
+  // 25 clubes para o modo "Por Time" (G12 do Brasil + 13 gigantes internacionais)
+  const FEATURED_CLUBS = [
+    // G12 do Brasil
+    { key: 'flamengo', name: 'Flamengo', code: 'FLA', espnId: '819', logo: espnLogoUrl('819'), group: 'brasil', league: 'bra.1', extraLeagues: ['conmebol.libertadores', 'bra.copa_do_brazil'], matchTerms: ['flamengo'], primary: '#C52613', secondary: '#111111', text: '#FFFFFF' },
+    { key: 'cruzeiro', name: 'Cruzeiro', code: 'CRU', espnId: '2022', logo: espnLogoUrl('2022'), group: 'brasil', league: 'bra.1', extraLeagues: ['conmebol.libertadores', 'bra.copa_do_brazil'], matchTerms: ['cruzeiro'], primary: '#003DA5', secondary: '#FFFFFF', text: '#FFFFFF' },
+    { key: 'palmeiras', name: 'Palmeiras', code: 'PAL', espnId: '2029', logo: espnLogoUrl('2029'), group: 'brasil', league: 'bra.1', extraLeagues: ['conmebol.libertadores', 'bra.copa_do_brazil'], matchTerms: ['palmeiras'], primary: '#006437', secondary: '#FFFFFF', text: '#FFFFFF' },
+    { key: 'sao-paulo', name: 'São Paulo', code: 'SAO', espnId: '2026', logo: espnLogoUrl('2026'), group: 'brasil', league: 'bra.1', extraLeagues: ['conmebol.libertadores', 'bra.copa_do_brazil'], matchTerms: ['sao paulo'], primary: '#E31B23', secondary: '#111111', text: '#FFFFFF' },
+    { key: 'corinthians', name: 'Corinthians', code: 'COR', espnId: '874', logo: espnLogoUrl('874'), group: 'brasil', league: 'bra.1', extraLeagues: ['conmebol.libertadores', 'bra.copa_do_brazil'], matchTerms: ['corinthians'], primary: '#F5F5F5', secondary: '#111111', text: '#111111' },
+    { key: 'santos', name: 'Santos', code: 'SAN', espnId: '2674', logo: espnLogoUrl('2674'), group: 'brasil', league: 'bra.1', fallbackLeague: 'bra.2', extraLeagues: ['conmebol.libertadores', 'bra.copa_do_brazil'], matchTerms: ['santos'], primary: '#F8F8F8', secondary: '#111111', text: '#111111' },
+    { key: 'gremio', name: 'Grêmio', code: 'GRE', espnId: '6273', logo: espnLogoUrl('6273'), group: 'brasil', league: 'bra.1', extraLeagues: ['conmebol.libertadores', 'bra.copa_do_brazil'], matchTerms: ['gremio'], primary: '#0D80BF', secondary: '#111111', text: '#FFFFFF' },
+    { key: 'internacional', name: 'Internacional', code: 'INT', espnId: '1936', logo: espnLogoUrl('1936'), group: 'brasil', league: 'bra.1', extraLeagues: ['conmebol.libertadores', 'bra.copa_do_brazil'], matchTerms: ['internacional'], primary: '#D91920', secondary: '#FFFFFF', text: '#FFFFFF' },
+    { key: 'atletico-mg', name: 'Atlético-MG', code: 'CAM', espnId: '7632', logo: espnLogoUrl('7632'), group: 'brasil', league: 'bra.1', extraLeagues: ['conmebol.libertadores', 'bra.copa_do_brazil'], matchTerms: ['atletico mineiro', 'atletico-mg', 'atletico mg'], primary: '#111111', secondary: '#FFFFFF', text: '#FFFFFF' },
+    { key: 'botafogo', name: 'Botafogo', code: 'BOT', espnId: '6086', logo: espnLogoUrl('6086'), group: 'brasil', league: 'bra.1', extraLeagues: ['conmebol.libertadores', 'bra.copa_do_brazil'], matchTerms: ['botafogo'], primary: '#181818', secondary: '#FFFFFF', text: '#FFFFFF' },
+    { key: 'fluminense', name: 'Fluminense', code: 'FLU', espnId: '3445', logo: espnLogoUrl('3445'), group: 'brasil', league: 'bra.1', extraLeagues: ['conmebol.libertadores', 'bra.copa_do_brazil'], matchTerms: ['fluminense'], primary: '#8A1538', secondary: '#00613C', text: '#FFFFFF' },
+    { key: 'vasco', name: 'Vasco', code: 'VAS', espnId: '3454', logo: espnLogoUrl('3454'), group: 'brasil', league: 'bra.1', extraLeagues: ['bra.copa_do_brazil'], matchTerms: ['vasco'], primary: '#111111', secondary: '#FFFFFF', text: '#FFFFFF' },
+
+    // 13 Gigantes Internacionais
+    { key: 'real-madrid', name: 'Real Madrid', code: 'RMA', espnId: '86', logo: espnLogoUrl('86'), group: 'europa', league: 'esp.1', extraLeagues: ['uefa.champions'], matchTerms: ['real madrid'], primary: '#FFFFFF', secondary: '#FEBE10', text: '#1A1A2E' },
+    { key: 'barcelona', name: 'Barcelona', code: 'BAR', espnId: '83', logo: espnLogoUrl('83'), group: 'europa', league: 'esp.1', extraLeagues: ['uefa.champions'], matchTerms: ['barcelona'], primary: '#A50044', secondary: '#004D98', text: '#FFFFFF' },
+    { key: 'atletico-madrid', name: 'Atlético de Madrid', code: 'ATM', espnId: '1068', logo: espnLogoUrl('1068'), group: 'europa', league: 'esp.1', extraLeagues: ['uefa.champions'], matchTerms: ['atletico madrid', 'atletico de madrid'], primary: '#CB3524', secondary: '#FFFFFF', text: '#FFFFFF' },
+    { key: 'man-city', name: 'Manchester City', code: 'MCI', espnId: '382', logo: espnLogoUrl('382'), group: 'europa', league: 'eng.1', extraLeagues: ['uefa.champions'], matchTerms: ['manchester city', 'man city'], primary: '#6CABDD', secondary: '#1C2C5B', text: '#0B1D3A' },
+    { key: 'liverpool', name: 'Liverpool', code: 'LIV', espnId: '364', logo: espnLogoUrl('364'), group: 'europa', league: 'eng.1', extraLeagues: ['uefa.champions'], matchTerms: ['liverpool'], primary: '#C8102E', secondary: '#F6EB61', text: '#FFFFFF' },
+    { key: 'arsenal', name: 'Arsenal', code: 'ARS', espnId: '359', logo: espnLogoUrl('359'), group: 'europa', league: 'eng.1', extraLeagues: ['uefa.champions'], matchTerms: ['arsenal'], primary: '#EF0107', secondary: '#FFFFFF', text: '#FFFFFF' },
+    { key: 'chelsea', name: 'Chelsea', code: 'CHE', espnId: '363', logo: espnLogoUrl('363'), group: 'europa', league: 'eng.1', extraLeagues: ['uefa.champions'], matchTerms: ['chelsea'], primary: '#034694', secondary: '#FFFFFF', text: '#FFFFFF' },
+    { key: 'man-united', name: 'Manchester United', code: 'MUN', espnId: '360', logo: espnLogoUrl('360'), group: 'europa', league: 'eng.1', extraLeagues: ['uefa.champions'], matchTerms: ['manchester united', 'man united', 'man utd'], primary: '#DA291C', secondary: '#FBE122', text: '#FFFFFF' },
+    { key: 'tottenham', name: 'Tottenham', code: 'TOT', espnId: '367', logo: espnLogoUrl('367'), group: 'europa', league: 'eng.1', extraLeagues: ['uefa.champions'], matchTerms: ['tottenham'], primary: '#FFFFFF', secondary: '#132257', text: '#132257' },
+    { key: 'bayern', name: 'Bayern de Munique', code: 'BAY', espnId: '132', logo: espnLogoUrl('132'), group: 'europa', league: 'ger.1', extraLeagues: ['uefa.champions'], matchTerms: ['bayern'], primary: '#DC052D', secondary: '#FFFFFF', text: '#FFFFFF' },
+    { key: 'juventus', name: 'Juventus', code: 'JUV', espnId: '111', logo: espnLogoUrl('111'), group: 'europa', league: 'ita.1', extraLeagues: ['uefa.champions'], matchTerms: ['juventus'], primary: '#F5F5F5', secondary: '#111111', text: '#111111' },
+    { key: 'inter-milan', name: 'Inter de Milão', code: 'INT', espnId: '110', logo: espnLogoUrl('110'), group: 'europa', league: 'ita.1', extraLeagues: ['uefa.champions'], matchTerms: ['inter milan', 'internazionale', 'inter'], primary: '#010E80', secondary: '#111111', text: '#FFFFFF' },
+    { key: 'psg', name: 'PSG', code: 'PSG', espnId: '160', logo: espnLogoUrl('160'), group: 'europa', league: 'fra.1', extraLeagues: ['uefa.champions'], matchTerms: ['paris saint-germain', 'paris saint germain', 'paris sg', 'psg'], primary: '#004170', secondary: '#DA291C', text: '#FFFFFF' }
+  ];
+
+  const EXTRA_LEAGUE_LABELS = {
+    'bra.1': { category: 'brasil', label: 'Brasileirão Série A' },
+    'bra.2': { category: 'brasil', label: 'Brasileirão Série B' },
+    'bra.copa_do_brazil': { category: 'copabr', label: 'Copa do Brasil' },
+    'conmebol.libertadores': { category: 'libertadores', label: 'Copa Libertadores' },
+    'uefa.champions': { category: 'champions', label: 'Champions League' },
+    'esp.1': { category: 'europa', label: 'La Liga' },
+    'eng.1': { category: 'europa', label: 'Premier League' },
+    'ger.1': { category: 'europa', label: 'Bundesliga' },
+    'ita.1': { category: 'europa', label: 'Serie A Italiana' },
+    'fra.1': { category: 'europa', label: 'Ligue 1' }
+  };
+
+  // G12 do Brasil (normalizados sem acento) para filtrar Brasileirão e Copa do Brasil
+  const G12_CLUBS = [
+    'flamengo', 'palmeiras', 'sao paulo', 'corinthians', 'gremio',
+    'internacional', 'atletico mineiro', 'atletico-mg', 'atletico mg',
+    'cruzeiro', 'botafogo', 'fluminense', 'vasco'
   ];
 
   // Clubes brasileiros (normalizados sem acento) para filtrar a Libertadores
@@ -54,6 +111,13 @@
       .trim();
   }
 
+  function isG12Club(teamName) {
+    const n = normalizeTeamName(teamName);
+    if (!n) return false;
+    if (n === 'santos' || n === 'santos fc') return true;
+    return G12_CLUBS.some((club) => n.includes(club));
+  }
+
   function isBrazilianClub(teamName) {
     const n = normalizeTeamName(teamName);
     if (!n) return false;
@@ -69,6 +133,12 @@
   }
 
   function passesCompetitionFilter(match, homeFullName, awayFullName) {
+    if (match.category === 'brasil' || match.category === 'copabr') {
+      return isG12Club(match.home.name) ||
+        isG12Club(match.away.name) ||
+        isG12Club(homeFullName) ||
+        isG12Club(awayFullName);
+    }
     if (match.category === 'libertadores') {
       return isBrazilianClub(match.home.name) ||
         isBrazilianClub(match.away.name) ||
@@ -145,43 +215,6 @@
       '20140713', '20140709', '20140708', '20140704', '20140628', '20140613'
     ]
   };
-
-  // Calendário imutável para o Desafio Diário: garante que TODOS os jogadores
-  // recebam exatamente a mesma partida da ESPN no mesmo dia, independente de fuso ou cache.
-  const DAILY_SCHEDULE = [
-    { slug: 'bra.1', date: '20241208' },
-    { slug: 'uefa.champions', date: '20240601' },
-    { slug: 'conmebol.libertadores', date: '20241130' },
-    { slug: 'bra.copa_do_brazil', date: '20241110' },
-    { slug: 'fifa.world', date: '20221218' },
-    { slug: 'bra.1', date: '20231101' },
-    { slug: 'uefa.champions', date: '20230517' },
-    { slug: 'conmebol.libertadores', date: '20231104' },
-    { slug: 'bra.copa_do_brazil', date: '20241103' },
-    { slug: 'fifa.world', date: '20221210' },
-    { slug: 'bra.1', date: '20240818' },
-    { slug: 'uefa.champions', date: '20250531' },
-    { slug: 'conmebol.libertadores', date: '20221029' },
-    { slug: 'bra.copa_do_brazil', date: '20230924' },
-    { slug: 'fifa.world', date: '20180715' },
-    { slug: 'bra.1', date: '20251130' },
-    { slug: 'uefa.champions', date: '20200814' },
-    { slug: 'conmebol.libertadores', date: '20211127' },
-    { slug: 'bra.copa_do_brazil', date: '20241020' },
-    { slug: 'fifa.world', date: '20140708' },
-    { slug: 'bra.1', date: '20221016' },
-    { slug: 'uefa.champions', date: '20220528' },
-    { slug: 'conmebol.libertadores', date: '20191123' },
-    { slug: 'bra.copa_do_brazil', date: '20230917' },
-    { slug: 'fifa.world', date: '20221214' },
-    { slug: 'bra.1', date: '20250921' },
-    { slug: 'uefa.champions', date: '20230610' },
-    { slug: 'conmebol.libertadores', date: '20251129' },
-    { slug: 'bra.copa_do_brazil', date: '20221019' },
-    { slug: 'fifa.world', date: '20221209' },
-    { slug: 'fifa.world', date: '20140713' },
-    { slug: 'fifa.world', date: '20221124' }
-  ];
 
   // Hash determinístico simples para variar a escolha de forma uniforme entre dias
   function deterministicHash(n) {
@@ -402,7 +435,7 @@
     return dateBR ? `Disputado em ${dateBR}` : 'Partida oficial';
   }
 
-  function parseEvent(event, leagueMeta, leagueSeasonType) {
+  function parseEvent(event, leagueMeta, leagueSeasonType, options) {
     const comp = event && event.competitions && event.competitions[0];
     if (!comp) return null;
 
@@ -414,8 +447,10 @@
     const awayComp = competitors.find((c) => c.homeAway === 'away');
     if (!homeComp || !awayComp) return null;
 
-    const homeScore = parseInt(homeComp.score, 10);
-    const awayScore = parseInt(awayComp.score, 10);
+    const rawHomeScore = homeComp.score && typeof homeComp.score === 'object' ? homeComp.score.value : homeComp.score;
+    const rawAwayScore = awayComp.score && typeof awayComp.score === 'object' ? awayComp.score.value : awayComp.score;
+    const homeScore = parseInt(rawHomeScore, 10);
+    const awayScore = parseInt(rawAwayScore, 10);
     if (Number.isNaN(homeScore) || Number.isNaN(awayScore)) return null;
 
     const homeTeam = homeComp.team || {};
@@ -464,6 +499,9 @@
       ? `Partida oficial de ${leagueMeta.label} disputada em ${dateBR}${attendance}.`
       : `Partida oficial de ${leagueMeta.label} obtida via ESPN.`;
 
+    const homeLogo = homeTeam.logo || (homeTeam.logos && homeTeam.logos[0] && homeTeam.logos[0].href) || '';
+    const awayLogo = awayTeam.logo || (awayTeam.logos && awayTeam.logos[0] && awayTeam.logos[0].href) || '';
+
     const matchObj = {
       id: `espn-${leagueMeta.slug}-${event.id}`,
       source: 'espn',
@@ -477,7 +515,7 @@
       home: {
         name: homeTeam.shortDisplayName || homeTeam.displayName || 'Mandante',
         code: (homeTeam.abbreviation || 'MAN').slice(0, 4).toUpperCase(),
-        logo: homeTeam.logo || '',
+        logo: homeLogo,
         primary: homePrimary,
         secondary: homeSecondary,
         text: getContrastText(homePrimary)
@@ -485,7 +523,7 @@
       away: {
         name: awayTeam.shortDisplayName || awayTeam.displayName || 'Visitante',
         code: (awayTeam.abbreviation || 'VIS').slice(0, 4).toUpperCase(),
-        logo: awayTeam.logo || '',
+        logo: awayLogo,
         primary: awayPrimary,
         secondary: awaySecondary,
         text: getContrastText(awayPrimary)
@@ -499,8 +537,10 @@
       fact
     };
 
-    if (!passesCompetitionFilter(matchObj, homeTeam.displayName, awayTeam.displayName)) {
-      return null;
+    if (!options || !options.skipCompetitionFilter) {
+      if (!passesCompetitionFilter(matchObj, homeTeam.displayName, awayTeam.displayName)) {
+        return null;
+      }
     }
 
     matchObj.difficulty = computeDifficulty(matchObj);
@@ -583,32 +623,64 @@
     } catch (_) {}
   }
 
-  // DESAFIO DIÁRIO: 100% determinístico e igual para todos os jogadores no mesmo dia
+  // Temporadas encerradas usadas no Desafio Diário (100% imutáveis = mesmo jogo para todos)
+  const DAILY_COMPLETED_SEASONS = [2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017];
+
+  // DESAFIO DIÁRIO: 100% determinístico e igual para todos os jogadores no mesmo dia,
+  // sorteando entre milhares de jogos reais (2014–2025) sem depender de lista fixa pequena.
   async function getDailyMatch(dayNumber) {
     const cacheKey = `daily_${dayNumber}`;
     const cached = readSessionCache(cacheKey);
     if (cached) return { match: cached, source: 'espn' };
 
-    const baseIdx = deterministicHash(dayNumber) % DAILY_SCHEDULE.length;
+    const worldCupDates = HISTORICAL_DATES['fifa.world'] || [];
 
-    // Tenta o slot do dia; se por algum motivo a data não retornar jogos, tenta o próximo slot determinístico
-    for (let offset = 0; offset < 4; offset++) {
-      const slot = DAILY_SCHEDULE[(baseIdx + offset) % DAILY_SCHEDULE.length];
-      const leagueMeta = LEAGUES.find((l) => l.slug === slot.slug);
-      if (!leagueMeta) continue;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const seed = deterministicHash(dayNumber * 97 + attempt * 13);
 
-      const json = await fetchJson(`${BASE_URL}/${slot.slug}/scoreboard?dates=${slot.date}`);
+      // ~15% dos dias são jogos de Copa do Mundo (2014, 2018, 2022, 2026)
+      if (attempt === 0 && (seed % 7 === 0) && worldCupDates.length > 0) {
+        const wcDate = worldCupDates[deterministicHash(dayNumber * 17) % worldCupDates.length];
+        const wcMeta = LEAGUES.find((l) => l.slug === 'fifa.world');
+        const json = await fetchJson(`${BASE_URL}/fifa.world/scoreboard?dates=${wcDate}`);
+        if (json && Array.isArray(json.events)) {
+          const leagueSeasonType = json.leagues && json.leagues[0] && json.leagues[0].season && json.leagues[0].season.type && json.leagues[0].season.type.name;
+          const parsed = json.events
+            .map((ev) => parseEvent(ev, wcMeta, leagueSeasonType))
+            .filter(Boolean)
+            .sort((a, b) => a.id.localeCompare(b.id));
+
+          if (parsed.length > 0) {
+            const chosen = parsed[deterministicHash(dayNumber * 31) % parsed.length];
+            writeSessionCache(cacheKey, chosen);
+            return { match: chosen, source: 'espn' };
+          }
+        }
+      }
+
+      // Escolhe deterministicamente 1 dos 25 clubes + 1 temporada encerrada + 1 das 5 competições principais
+      const club = FEATURED_CLUBS[seed % FEATURED_CLUBS.length];
+      const season = DAILY_COMPLETED_SEASONS[deterministicHash(dayNumber * 53 + attempt * 7) % DAILY_COMPLETED_SEASONS.length];
+
+      const clubLeagues = club.group === 'brasil'
+        ? ['bra.1', 'bra.copa_do_brazil', 'conmebol.libertadores']
+        : ['uefa.champions'];
+      const slug = clubLeagues[deterministicHash(dayNumber * 19 + attempt * 11) % clubLeagues.length];
+
+      const metaInfo = EXTRA_LEAGUE_LABELS[slug] || { category: 'brasil', label: slug };
+      const leagueMeta = { slug, category: metaInfo.category, label: metaInfo.label };
+
+      const json = await fetchJson(`${BASE_URL}/${slug}/teams/${club.espnId}/schedule?season=${season}`);
       if (!json || !Array.isArray(json.events)) continue;
 
-      const leagueSeasonType = json.leagues && json.leagues[0] && json.leagues[0].season && json.leagues[0].season.type && json.leagues[0].season.type.name;
+      const leagueSeasonType = json.league && json.league.season && json.league.season.type && json.league.season.type.name;
       const parsed = json.events
-        .map((ev) => parseEvent(ev, leagueMeta, leagueSeasonType))
+        .map((ev) => parseEvent(ev, leagueMeta, leagueSeasonType, { skipCompetitionFilter: true }))
         .filter(Boolean)
         .sort((a, b) => a.id.localeCompare(b.id));
 
       if (parsed.length > 0) {
-        const pickIdx = deterministicHash(dayNumber * 31 + offset) % parsed.length;
-        const chosen = parsed[pickIdx];
+        const chosen = parsed[deterministicHash(dayNumber * 41 + attempt) % parsed.length];
         writeSessionCache(cacheKey, chosen);
         return { match: chosen, source: 'espn' };
       }
@@ -709,12 +781,169 @@
     };
   }
 
+  // Carrega IDs e escudos oficiais dos 25 clubes diretamente da API da ESPN
+  async function getFeaturedClubs() {
+    const cacheKey = 'featured_clubs_directory';
+    const cached = readSessionCache(cacheKey);
+    if (cached && cached.length === FEATURED_CLUBS.length) {
+      return cached;
+    }
+
+    const leagueSlugs = ['bra.1', 'bra.2', 'esp.1', 'eng.1', 'ger.1', 'ita.1', 'fra.1'];
+    const payloads = await Promise.all(
+      leagueSlugs.map((slug) => fetchJson(`${BASE_URL}/${slug}/teams`))
+    );
+
+    const teamsByLeague = new Map();
+    leagueSlugs.forEach((slug, idx) => {
+      const json = payloads[idx];
+      const list = json && json.sports && json.sports[0] && json.sports[0].leagues && json.sports[0].leagues[0] && json.sports[0].leagues[0].teams;
+      const normalized = Array.isArray(list) ? list.map((item) => item.team || item).filter(Boolean) : [];
+      teamsByLeague.set(slug, normalized);
+    });
+
+    const enriched = FEATURED_CLUBS.map((club) => {
+      const searchSlugs = [club.league, club.fallbackLeague].filter(Boolean);
+      let found = null;
+      let resolvedLeague = club.league;
+
+      for (const slug of searchSlugs) {
+        const list = teamsByLeague.get(slug) || [];
+        found = list.find((t) => {
+          const dn = normalizeTeamName(t.displayName);
+          const sn = normalizeTeamName(t.shortDisplayName);
+          const nm = normalizeTeamName(t.name);
+          return club.matchTerms.some((term) => {
+            if (term === 'santos') return dn === 'santos' || sn === 'santos' || dn === 'santos fc';
+            if (term === 'inter') return dn === 'inter milan' || sn === 'inter' || nm === 'inter' || dn.includes('internazionale');
+            return dn.includes(term) || sn.includes(term) || nm.includes(term);
+          });
+        });
+        if (found) {
+          resolvedLeague = slug;
+          break;
+        }
+      }
+
+      const espnId = found ? String(found.id) : (club.espnId || '');
+      const logo = (found && found.logos && found.logos[0] && found.logos[0].href) ||
+        (found && found.logo) ||
+        club.logo ||
+        (espnId ? espnLogoUrl(espnId) : '');
+
+      return {
+        ...club,
+        espnId,
+        resolvedLeague,
+        logo
+      };
+    });
+
+    const verifiedCount = enriched.filter((c) => c.espnId).length;
+    if (verifiedCount === FEATURED_CLUBS.length) {
+      writeSessionCache(cacheKey, enriched);
+    }
+    return enriched;
+  }
+
+  function clubMatchesTeamName(club, teamName) {
+    const n = normalizeTeamName(teamName);
+    if (!n) return false;
+    return club.matchTerms.some((term) => {
+      if (term === 'santos') return n === 'santos' || n === 'santos fc';
+      if (term === 'inter') return n === 'inter' || n === 'inter milan' || n === 'internazionale';
+      return n.includes(term);
+    });
+  }
+
+  // MODO POR TIME: busca jogos finalizados exclusivamente do clube escolhido em várias temporadas
+  async function getMatchesForClub(clubKey, forceMore) {
+    const clubs = await getFeaturedClubs();
+    const club = clubs.find((c) => c.key === clubKey);
+    if (!club) {
+      return { matches: [], source: 'offline', club: null };
+    }
+
+    const cacheKey = `club_matches_${club.key}`;
+    const cached = readSessionCache(cacheKey) || [];
+    if (!forceMore && cached.length > 0) {
+      return { matches: cached, source: 'espn', club };
+    }
+
+    const collected = cached.slice();
+    const seenIds = new Set(collected.map((m) => m.id));
+
+    let usedSeasons = usedSeasonsByClub.get(club.key);
+    if (!usedSeasons) {
+      usedSeasons = new Set();
+      usedSeasonsByClub.set(club.key, usedSeasons);
+    }
+
+    const allSeasons = [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017];
+    let availableSeasons = allSeasons.filter((s) => !usedSeasons.has(s));
+    if (availableSeasons.length === 0) {
+      usedSeasons.clear();
+      availableSeasons = allSeasons;
+    }
+
+    const seasonBatch = shuffleCopy(availableSeasons).slice(0, 3);
+    seasonBatch.forEach((s) => usedSeasons.add(s));
+
+    if (club.espnId) {
+      const targetLeagues = [club.resolvedLeague || club.league, ...(club.extraLeagues || [])];
+      const requests = [];
+
+      targetLeagues.forEach((slug) => {
+        const metaInfo = EXTRA_LEAGUE_LABELS[slug] || { category: club.group === 'brasil' ? 'brasil' : 'champions', label: slug };
+        const leagueMeta = { slug, category: metaInfo.category, label: metaInfo.label };
+        seasonBatch.forEach((season) => {
+          requests.push(
+            fetchJson(`${BASE_URL}/${slug}/teams/${club.espnId}/schedule?season=${season}`)
+              .then((json) => ({ json, leagueMeta }))
+          );
+        });
+      });
+
+      const payloads = await Promise.all(requests);
+      payloads.forEach(({ json, leagueMeta }) => {
+        if (!json || !Array.isArray(json.events)) return;
+        const leagueSeasonType = json.league && json.league.season && json.league.season.type && json.league.season.type.name;
+        json.events.forEach((ev) => {
+          const parsed = parseEvent(ev, leagueMeta, leagueSeasonType, { skipCompetitionFilter: true });
+          if (parsed && !seenIds.has(parsed.id)) {
+            seenIds.add(parsed.id);
+            collected.push(parsed);
+          }
+        });
+      });
+    }
+
+    if (collected.length > 0) {
+      writeSessionCache(cacheKey, collected);
+      return { matches: collected, source: 'espn', club };
+    }
+
+    // Fallback: filtra na base offline por jogos desse clube
+    const fallbackMatches = (global.QualPlacar.MATCHES || [])
+      .filter((m) => clubMatchesTeamName(club, m.home.name) || clubMatchesTeamName(club, m.away.name))
+      .map((m) => ({ ...m, difficulty: m.difficulty || computeDifficulty(m) }));
+
+    return {
+      matches: fallbackMatches,
+      source: 'offline',
+      club
+    };
+  }
+
   global.QualPlacar = global.QualPlacar || {};
   global.QualPlacar.Api = {
     getDailyMatch,
     getMatchesByCategory,
+    getFeaturedClubs,
+    getMatchesForClub,
     computeDifficulty,
     clearCache,
-    LEAGUES
+    LEAGUES,
+    FEATURED_CLUBS
   };
 })(window);
