@@ -2,7 +2,7 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v18_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v19_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
@@ -292,7 +292,7 @@
     // 3. Antiguidade da partida
     if (age <= 0) {
       score -= 10;
-      reasons.push('Recente');
+      reasons.push(`${match.year}`);
     } else if (age <= 2) {
       score += 4;
       reasons.push(`${match.year}`);
