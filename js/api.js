@@ -2,7 +2,7 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v19_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v20_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
@@ -423,16 +423,14 @@
       : '';
     const legSource = notesText.toLowerCase();
 
+    // Usa APENAS campos específicos da partida (nunca leagueSeasonType ou nome do torneio, que pode conter "Finals")
     const phaseSources = [
       event.seasonType && event.seasonType.name,
       event.seasonType && event.seasonType.abbreviation,
       notesText,
       comp.series && comp.series.title,
       comp.stage && comp.stage.name,
-      comp.type && comp.type.text,
-      event.season && event.season.slug,
-      event.season && event.season.displayName,
-      leagueSeasonType
+      comp.type && comp.type.text
     ].filter(Boolean).join(' ').toLowerCase();
 
     let leg = '';
@@ -443,7 +441,9 @@
     }
 
     let phase = '';
-    if (/third[\s-]?place|3rd[\s-]?place|terceiro lugar/.test(phaseSources)) {
+    if (/group[\s-]?stage|fase de grupos|group\s+[a-l]\b/.test(phaseSources)) {
+      phase = 'Fase de Grupos';
+    } else if (/third[\s-]?place|3rd[\s-]?place|terceiro lugar/.test(phaseSources)) {
       phase = 'Disputa de 3º Lugar';
     } else if (/semi[\s-]?final/.test(phaseSources)) {
       phase = 'Semifinal';
@@ -455,7 +455,7 @@
       phase = '16 avos de Final';
     } else if (/play[\s-]?off/.test(phaseSources)) {
       phase = 'Playoffs';
-    } else if (/(?:^|[\s\-_\/])finals?(?:$|[\s\-_\/])/.test(phaseSources)) {
+    } else if (/(?:^|[\s\-_\/])final(?:$|[\s\-_\/])/.test(phaseSources)) {
       phase = 'Final';
     } else if (/third[\s-]?round|3rd[\s-]?round/.test(phaseSources)) {
       phase = '3ª Fase';
@@ -463,8 +463,6 @@
       phase = '2ª Fase';
     } else if (/first[\s-]?round|1st[\s-]?round/.test(phaseSources)) {
       phase = '1ª Fase';
-    } else if (/group[\s-]?stage|fase de grupos|group\s+[a-h]\b/.test(phaseSources)) {
-      phase = 'Fase de Grupos';
     }
 
     if (phase && leg) {
