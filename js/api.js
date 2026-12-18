@@ -2,7 +2,7 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v16_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v17_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
@@ -132,6 +132,31 @@
     return CHAMPIONS_ALLOWED_CLUBS.some((club) => n.includes(club));
   }
 
+  // Rivais/clubes grandes por liga europeia para o Modo Por Time (evita jogos obscuros de meio de tabela)
+  const EUROPEAN_BIG_RIVALS = {
+    'esp.1': ['real madrid', 'barcelona', 'atletico madrid', 'atletico de madrid', 'sevilla', 'valencia', 'athletic', 'real sociedad', 'villarreal', 'betis'],
+    'eng.1': ['manchester city', 'man city', 'liverpool', 'arsenal', 'chelsea', 'manchester united', 'man united', 'man utd', 'tottenham', 'newcastle', 'aston villa'],
+    'ger.1': ['bayern', 'dortmund', 'leipzig', 'leverkusen', 'frankfurt', 'monchengladbach', 'stuttgart'],
+    'ita.1': ['juventus', 'inter', 'internazionale', 'milan', 'napoli', 'roma', 'lazio', 'atalanta', 'fiorentina'],
+    'fra.1': ['paris', 'psg', 'marseille', 'lyon', 'monaco', 'lille', 'lens', 'nice']
+  };
+
+  function isKnockoutStage(stageText) {
+    const s = normalizeTeamName(stageText);
+    if (!s || s.includes('fase de grupos')) return false;
+    return /final|semi|quartas|oitavas|16 avos|mata-mata|jogo de ida|jogo de volta|playoff/.test(s);
+  }
+
+  function isEuropeanBigLeagueMatch(slug, homeName, awayName) {
+    const rivals = EUROPEAN_BIG_RIVALS[slug];
+    if (!rivals) return true;
+    const h = normalizeTeamName(homeName);
+    const a = normalizeTeamName(awayName);
+    const homeOk = rivals.some((r) => h.includes(r));
+    const awayOk = rivals.some((r) => a.includes(r));
+    return homeOk && awayOk;
+  }
+
   function passesCompetitionFilter(match, homeFullName, awayFullName) {
     if (match.category === 'brasil' || match.category === 'copabr') {
       return isG12Club(match.home.name) ||
@@ -146,10 +171,12 @@
         isBrazilianClub(awayFullName);
     }
     if (match.category === 'champions') {
-      return isAllowedChampionsClub(match.home.name) ||
-        isAllowedChampionsClub(match.away.name) ||
-        isAllowedChampionsClub(homeFullName) ||
-        isAllowedChampionsClub(awayFullName);
+      const homeGiant = isAllowedChampionsClub(match.home.name) || isAllowedChampionsClub(homeFullName);
+      const awayGiant = isAllowedChampionsClub(match.away.name) || isAllowedChampionsClub(awayFullName);
+      // Só jogaço: gigante x gigante OU mata-mata com pelo menos 1 gigante
+      if (homeGiant && awayGiant) return true;
+      if ((homeGiant || awayGiant) && isKnockoutStage(match.stage)) return true;
+      return false;
     }
     return true;
   }
@@ -638,8 +665,9 @@
     } catch (_) {}
   }
 
-  // Temporadas encerradas usadas no Desafio Diário (100% imutáveis = mesmo jogo para todos)
-  const DAILY_COMPLETED_SEASONS = [2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017];
+  // Temporadas encerradas usadas no Desafio Diário (Europa mais recente: 2022–2025)
+  const DAILY_BR_SEASONS = [2025, 2024, 2023, 2022, 2021, 2020, 2019];
+  const DAILY_EU_SEASONS = [2025, 2024, 2023, 2022];
 
   // DESAFIO DIÁRIO: 100% determinístico e igual para todos os jogadores no mesmo dia,
   // sorteando entre milhares de jogos reais (2014–2025) sem depender de lista fixa pequena.
@@ -675,7 +703,8 @@
 
       // Escolhe deterministicamente 1 dos 25 clubes + 1 temporada encerrada + 1 das 5 competições principais
       const club = FEATURED_CLUBS[seed % FEATURED_CLUBS.length];
-      const season = DAILY_COMPLETED_SEASONS[deterministicHash(dayNumber * 53 + attempt * 7) % DAILY_COMPLETED_SEASONS.length];
+      const seasonPool = club.group === 'europa' ? DAILY_EU_SEASONS : DAILY_BR_SEASONS;
+      const season = seasonPool[deterministicHash(dayNumber * 53 + attempt * 7) % seasonPool.length];
 
       const clubLeagues = club.group === 'brasil'
         ? ['bra.1', 'bra.copa_do_brazil', 'conmebol.libertadores']
@@ -689,8 +718,10 @@
       if (!json || !Array.isArray(json.events)) continue;
 
       const leagueSeasonType = json.league && json.league.season && json.league.season.type && json.league.season.type.name;
+      // Na Champions, mantém o filtro "Só Jogaço" (gigante x gigante ou mata-mata)
+      const skipFilter = slug !== 'uefa.champions';
       const parsed = json.events
-        .map((ev) => parseEvent(ev, leagueMeta, leagueSeasonType, { skipCompetitionFilter: true }))
+        .map((ev) => parseEvent(ev, leagueMeta, leagueSeasonType, { skipCompetitionFilter: skipFilter }))
         .filter(Boolean)
         .sort((a, b) => a.id.localeCompare(b.id));
 
@@ -894,7 +925,9 @@
       usedSeasonsByClub.set(club.key, usedSeasons);
     }
 
-    const allSeasons = [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017];
+    const allSeasons = club.group === 'europa'
+      ? [2026, 2025, 2024, 2023, 2022, 2021]
+      : [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017];
     let availableSeasons = allSeasons.filter((s) => !usedSeasons.has(s));
     if (availableSeasons.length === 0) {
       usedSeasons.clear();
@@ -923,12 +956,18 @@
       payloads.forEach(({ json, leagueMeta }) => {
         if (!json || !Array.isArray(json.events)) return;
         const leagueSeasonType = json.league && json.league.season && json.league.season.type && json.league.season.type.name;
+        const skipFilter = leagueMeta.slug !== 'uefa.champions';
         json.events.forEach((ev) => {
-          const parsed = parseEvent(ev, leagueMeta, leagueSeasonType, { skipCompetitionFilter: true });
-          if (parsed && !seenIds.has(parsed.id)) {
-            seenIds.add(parsed.id);
-            collected.push(parsed);
+          const parsed = parseEvent(ev, leagueMeta, leagueSeasonType, { skipCompetitionFilter: skipFilter });
+          if (!parsed || seenIds.has(parsed.id)) return;
+          // Em ligas europeias nacionais, mantém apenas clássicos e confrontos contra rivais/clubes grandes
+          if (club.group === 'europa' && leagueMeta.slug !== 'uefa.champions') {
+            if (!isEuropeanBigLeagueMatch(leagueMeta.slug, parsed.home.name, parsed.away.name)) {
+              return;
+            }
           }
+          seenIds.add(parsed.id);
+          collected.push(parsed);
         });
       });
     }
