@@ -1216,12 +1216,13 @@
     const homeId = (homeComp && homeComp.team && String(homeComp.team.id)) || match.homeTeamId || '';
     const awayId = (awayComp && awayComp.team && String(awayComp.team.id)) || match.awayTeamId || '';
 
-    // 1) Tenta header.competitions[0].details (mesmo formato do scoreboard)
+    // 1) Tenta header.competitions[0].details (usa participants[0].athlete no /summary e athletesInvolved[0] no /scoreboard)
     const details = (headerComp && Array.isArray(headerComp.details)) ? headerComp.details : [];
     details.forEach((d) => {
       if (!d || !d.scoringPlay) return;
       if (d.shootout) return;
-      const athlete = d.athletesInvolved && d.athletesInvolved[0];
+      const athlete = (d.participants && d.participants[0] && d.participants[0].athlete) ||
+        (d.athletesInvolved && d.athletesInvolved[0]);
       const name = (athlete && (athlete.displayName || athlete.shortName)) || 'Gol';
       const clock = d.clock && d.clock.displayValue
         ? ` (${d.clock.displayValue}${d.ownGoal ? ' contra' : d.penaltyKick ? ' pên.' : ''})`
