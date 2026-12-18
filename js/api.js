@@ -2,7 +2,7 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v20_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v21_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
@@ -281,9 +281,15 @@
     } else if (/semi|semifinal/.test(stageText)) {
       score -= 22;
       reasons.push('Semifinal');
-    } else if (/quarta|quarter|oitava|round of 16|mata-mata|knockout/.test(stageText)) {
+    } else if (/quarta|quarter|oitava|round of 16|mata-mata|knockout|disputa de 3|1ª fase|2ª fase|3ª fase|playoff/.test(stageText)) {
       score -= 12;
       reasons.push('Mata-mata');
+    } else if (match.category === 'copabr') {
+      score -= 10;
+      reasons.push('Mata-mata');
+    } else if (match.category === 'copa' || match.category === 'champions' || match.category === 'libertadores') {
+      score += 10;
+      reasons.push('Fase de grupos');
     } else {
       score += 14;
       reasons.push('Rodada regular');
@@ -416,8 +422,50 @@
     return dt.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   }
 
+  // Infere a fase exata da Copa do Mundo pela data quando o /scoreboard da ESPN omite seasonType
+  function inferWorldCupPhaseByYmd(ymd) {
+    if (!ymd) return '';
+    const d = Number(ymd);
+    if (Number.isNaN(d)) return '';
+
+    // Copa 2014 (Brasil)
+    if (d >= 20140612 && d <= 20140626) return 'Fase de Grupos';
+    if (d >= 20140628 && d <= 20140701) return 'Oitavas de Final';
+    if (d >= 20140704 && d <= 20140705) return 'Quartas de Final';
+    if (d >= 20140708 && d <= 20140709) return 'Semifinal';
+    if (d === 20140712) return 'Disputa de 3º Lugar';
+    if (d === 20140713) return 'Final';
+
+    // Copa 2018 (Rússia)
+    if (d >= 20180614 && d <= 20180628) return 'Fase de Grupos';
+    if (d >= 20180630 && d <= 20180703) return 'Oitavas de Final';
+    if (d >= 20180706 && d <= 20180707) return 'Quartas de Final';
+    if (d >= 20180710 && d <= 20180711) return 'Semifinal';
+    if (d === 20180714) return 'Disputa de 3º Lugar';
+    if (d === 20180715) return 'Final';
+
+    // Copa 2022 (Catar)
+    if (d >= 20221120 && d <= 20221202) return 'Fase de Grupos';
+    if (d >= 20221203 && d <= 20221206) return 'Oitavas de Final';
+    if (d >= 20221209 && d <= 20221210) return 'Quartas de Final';
+    if (d >= 20221213 && d <= 20221214) return 'Semifinal';
+    if (d === 20221217) return 'Disputa de 3º Lugar';
+    if (d === 20221218) return 'Final';
+
+    // Copa 2026 (América do Norte)
+    if (d >= 20260611 && d <= 20260627) return 'Fase de Grupos';
+    if (d >= 20260628 && d <= 20260703) return '16 avos de Final';
+    if (d >= 20260704 && d <= 20260707) return 'Oitavas de Final';
+    if (d >= 20260709 && d <= 20260711) return 'Quartas de Final';
+    if (d >= 20260714 && d <= 20260715) return 'Semifinal';
+    if (d === 20260718) return 'Disputa de 3º Lugar';
+    if (d === 20260719) return 'Final';
+
+    return '';
+  }
+
   // Traduz e remove qualquer spoiler (vencedor, agregado, pênaltis) dos campos de fase da ESPN
-  function sanitizeStageHeadline(event, comp, leagueSeasonType, dateBR) {
+  function sanitizeStageHeadline(event, comp, leagueMeta, ymd, dateBR) {
     const notesText = Array.isArray(comp.notes)
       ? comp.notes.map((n) => (n && n.headline) || '').join(' ')
       : '';
@@ -463,6 +511,10 @@
       phase = '2ª Fase';
     } else if (/first[\s-]?round|1st[\s-]?round/.test(phaseSources)) {
       phase = '1ª Fase';
+    }
+
+    if (!phase && leagueMeta && leagueMeta.category === 'copa') {
+      phase = inferWorldCupPhaseByYmd(ymd);
     }
 
     if (phase && leg) {
@@ -535,7 +587,8 @@
 
     // Não exibimos aviso de pênaltis/prorrogação para não entregar que houve empate
     const note = '';
-    const stage = sanitizeStageHeadline(event, comp, leagueSeasonType, dateBR);
+    const matchYmd = toBrtYMD(event.date || comp.date) || toYMD(event.date || comp.date);
+    const stage = sanitizeStageHeadline(event, comp, leagueMeta, matchYmd, dateBR);
 
     const attendance = comp.attendance ? ` com público de ${Number(comp.attendance).toLocaleString('pt-BR')} torcedores` : '';
     const fact = dateBR
