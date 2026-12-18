@@ -589,12 +589,28 @@ html, body {
   display: flex;
   gap: 8px;
   overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: none;
+  padding-bottom: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(147, 167, 184, 0.35) rgba(255, 255, 255, 0.04);
+  -webkit-overflow-scrolling: touch;
 }
 
 .category-bar::-webkit-scrollbar {
-  display: none;
+  height: 6px;
+}
+
+.category-bar::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 999px;
+}
+
+.category-bar::-webkit-scrollbar-thumb {
+  background: rgba(147, 167, 184, 0.35);
+  border-radius: 999px;
+}
+
+.category-bar::-webkit-scrollbar-thumb:hover {
+  background: rgba(16, 185, 129, 0.65);
 }
 
 .chip {

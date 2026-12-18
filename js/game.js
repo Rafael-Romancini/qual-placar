@@ -1511,6 +1511,14 @@
       openClubPicker();
     });
 
+    // Permite rolar horizontalmente a barra de categorias com a rodinha do mouse no PC
+    els.categoryBar.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        els.categoryBar.scrollLeft += e.deltaY;
+      }
+    }, { passive: false });
+
     els.categoryBar.querySelectorAll('.chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         const cat = chip.getAttribute('data-category');
