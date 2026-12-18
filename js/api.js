@@ -2,7 +2,7 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v14_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v15_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
@@ -504,6 +504,9 @@
 
     const matchObj = {
       id: `espn-${leagueMeta.slug}-${event.id}`,
+      eventId: String(event.id),
+      leagueSlug: leagueMeta.slug,
+      ymd: toYMD(event.date || comp.date),
       source: 'espn',
       category: leagueMeta.category,
       competition: leagueMeta.label,
@@ -1142,6 +1145,49 @@
     return { seed: cleanSeed, matches: fallbackSet, source: 'offline' };
   }
 
+  // Enriquece uma partida vinda do /schedule (que omite artilheiros) buscando o scoreboard daquela data
+  async function enrichMatchDetails(match) {
+    if (!match || match.source !== 'espn') return match;
+    const totalGoals = (match.homeScore || 0) + (match.awayScore || 0);
+    if (totalGoals === 0) return match;
+
+    const existingScorers = (match.scorers && match.scorers.home ? match.scorers.home.length : 0) +
+      (match.scorers && match.scorers.away ? match.scorers.away.length : 0);
+    if (existingScorers > 0) return match;
+
+    if (!match.leagueSlug || !match.ymd || !match.eventId) return match;
+
+    const dayCacheKey = `day_raw_${match.leagueSlug}_${match.ymd}`;
+    let json = memoryCache.get(dayCacheKey);
+    if (!json) {
+      json = await fetchJson(`${BASE_URL}/${match.leagueSlug}/scoreboard?dates=${match.ymd}`);
+      if (json) memoryCache.set(dayCacheKey, json);
+    }
+
+    if (json && Array.isArray(json.events)) {
+      const ev = json.events.find((e) => String(e.id) === String(match.eventId));
+      if (ev) {
+        const metaInfo = EXTRA_LEAGUE_LABELS[match.leagueSlug] || { category: match.category, label: match.competition };
+        const leagueMeta = { slug: match.leagueSlug, category: metaInfo.category, label: metaInfo.label };
+        const leagueSeasonType = json.leagues && json.leagues[0] && json.leagues[0].season && json.leagues[0].season.type && json.leagues[0].season.type.name;
+        const full = parseEvent(ev, leagueMeta, leagueSeasonType, { skipCompetitionFilter: true });
+        if (full) {
+          if ((full.scorers.home.length + full.scorers.away.length) > 0) {
+            match.scorers = full.scorers;
+          }
+          if (full.stadium && full.stadium !== 'Estádio não informado') {
+            match.stadium = full.stadium;
+          }
+          if (full.fact && full.fact.length > (match.fact || '').length) {
+            match.fact = full.fact;
+          }
+        }
+      }
+    }
+
+    return match;
+  }
+
   global.QualPlacar = global.QualPlacar || {};
   global.QualPlacar.Api = {
     getDailyMatch,
@@ -1150,6 +1196,7 @@
     getMatchesForClub,
     getChallengeSet,
     generateChallengeSeed,
+    enrichMatchDetails,
     computeDifficulty,
     clearCache,
     LEAGUES,

@@ -375,6 +375,7 @@
     setLoading(false);
     resetInputs();
     renderAll();
+    enrichActiveMatchInBackground();
   }
 
   async function loadFreeMode(forceNewMatch) {
@@ -423,6 +424,7 @@
     setLoading(false);
     resetInputs();
     renderAll();
+    enrichActiveMatchInBackground();
   }
 
   function renderClubGrid(clubs) {
@@ -570,6 +572,7 @@
     setLoading(false);
     resetInputs();
     renderAll();
+    enrichActiveMatchInBackground();
   }
 
   // === MODO DESAFIO 4x (1 Fácil, 1 Médio, 1 Difícil, 1 Lendário) ===
@@ -757,6 +760,7 @@
     resetInputs();
     renderChallengeBar();
     renderAll();
+    enrichActiveMatchInBackground();
   }
 
   function advanceChallengeRound() {
@@ -770,10 +774,24 @@
       resetInputs();
       renderChallengeBar();
       renderAll();
+      enrichActiveMatchInBackground();
     } else {
       renderChallengeBar();
       showChallengeSummary();
     }
+  }
+
+  function enrichActiveMatchInBackground() {
+    const target = state.currentMatch;
+    if (!target || target.source !== 'espn') return;
+    Api.enrichMatchDetails(target).then(() => {
+      if (state.currentMatch && state.currentMatch.id === target.id) {
+        renderHints();
+        if (state.status !== 'playing') {
+          renderControlsAndResult();
+        }
+      }
+    });
   }
 
   function resetInputs() {
