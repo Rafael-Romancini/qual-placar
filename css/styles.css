@@ -1755,7 +1755,7 @@ html, body {
 
 .calendar-weekdays {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
   text-align: center;
   font-size: 0.72rem;
@@ -1767,12 +1767,14 @@ html, body {
 
 .calendar-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
 }
 
 .cal-cell {
   position: relative;
+  width: 100%;
+  min-width: 0;
   aspect-ratio: 1 / 1;
   min-height: 54px;
   border-radius: 12px;
@@ -1885,17 +1887,33 @@ html, body {
 .dot-future { background: #131f2a; }
 
 @media (max-width: 480px) {
+  .calendar-card {
+    padding: 14px 10px;
+  }
+
+  .calendar-weekdays,
+  .calendar-grid {
+    gap: 4px;
+  }
+
+  .calendar-weekdays {
+    font-size: 0.64rem;
+    letter-spacing: 0.02em;
+  }
+
   .cal-cell {
-    min-height: 46px;
-    border-radius: 10px;
+    min-height: 0;
+    aspect-ratio: 1 / 1.1;
+    border-radius: 9px;
+    padding: 2px 1px;
   }
 
   .cal-day-num {
-    font-size: 0.86rem;
+    font-size: 0.84rem;
   }
 
   .cal-meta {
-    font-size: 0.56rem;
+    font-size: 0.54rem;
   }
 
   .archive-banner {
