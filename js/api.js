@@ -2,7 +2,7 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v15_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v16_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
@@ -348,6 +348,16 @@
     }
   }
 
+  function toBrtYMD(isoOrDate) {
+    const dt = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+    if (Number.isNaN(dt.getTime())) return null;
+    const brt = new Date(dt.getTime() - (3 * 60 * 60 * 1000));
+    const y = brt.getUTCFullYear();
+    const m = String(brt.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(brt.getUTCDate()).padStart(2, '0');
+    return `${y}${m}${d}`;
+  }
+
   function toYMD(isoOrDate) {
     const dt = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
     if (Number.isNaN(dt.getTime())) return null;
@@ -506,7 +516,9 @@
       id: `espn-${leagueMeta.slug}-${event.id}`,
       eventId: String(event.id),
       leagueSlug: leagueMeta.slug,
-      ymd: toYMD(event.date || comp.date),
+      ymd: toBrtYMD(event.date || comp.date) || toYMD(event.date || comp.date),
+      homeTeamId: homeTeam.id ? String(homeTeam.id) : '',
+      awayTeamId: awayTeam.id ? String(awayTeam.id) : '',
       source: 'espn',
       category: leagueMeta.category,
       competition: leagueMeta.label,
@@ -1145,7 +1157,60 @@
     return { seed: cleanSeed, matches: fallbackSet, source: 'offline' };
   }
 
-  // Enriquece uma partida vinda do /schedule (que omite artilheiros) buscando o scoreboard daquela data
+  // Extrai artilheiros do endpoint /summary?event=ID (funciona para qualquer fuso e qualquer ano)
+  function extractScorersFromSummary(summary, match) {
+    const homeScorers = [];
+    const awayScorers = [];
+
+    const headerComp = summary && summary.header && summary.header.competitions && summary.header.competitions[0];
+    const competitors = (headerComp && headerComp.competitors) || [];
+    const homeComp = competitors.find((c) => c.homeAway === 'home');
+    const awayComp = competitors.find((c) => c.homeAway === 'away');
+    const homeId = (homeComp && homeComp.team && String(homeComp.team.id)) || match.homeTeamId || '';
+    const awayId = (awayComp && awayComp.team && String(awayComp.team.id)) || match.awayTeamId || '';
+
+    // 1) Tenta header.competitions[0].details (mesmo formato do scoreboard)
+    const details = (headerComp && Array.isArray(headerComp.details)) ? headerComp.details : [];
+    details.forEach((d) => {
+      if (!d || !d.scoringPlay) return;
+      if (d.shootout) return;
+      const athlete = d.athletesInvolved && d.athletesInvolved[0];
+      const name = (athlete && (athlete.displayName || athlete.shortName)) || 'Gol';
+      const clock = d.clock && d.clock.displayValue
+        ? ` (${d.clock.displayValue}${d.ownGoal ? ' contra' : d.penaltyKick ? ' pên.' : ''})`
+        : '';
+      const entry = `${name}${clock}`;
+      const teamId = d.team && String(d.team.id);
+      if (teamId === homeId) homeScorers.push(entry);
+      else if (teamId === awayId) awayScorers.push(entry);
+    });
+
+    // 2) Se vazio, extrai de summary.keyEvents (timeline oficial da partida)
+    if (homeScorers.length === 0 && awayScorers.length === 0 && Array.isArray(summary && summary.keyEvents)) {
+      summary.keyEvents.forEach((ev) => {
+        if (!ev || !ev.scoringPlay) return;
+        const typeText = ((ev.type && ev.type.text) || '').toLowerCase();
+        if (typeText.includes('shootout') || (ev.period && ev.period.number === 5)) return;
+
+        const participant = ev.participants && ev.participants[0];
+        const athlete = participant && participant.athlete;
+        const name = (athlete && (athlete.displayName || athlete.shortName)) || 'Gol';
+        const isOwn = ev.ownGoal || typeText.includes('own goal');
+        const isPen = ev.penaltyKick || typeText.includes('penalty');
+        const clockVal = ev.clock && ev.clock.displayValue;
+        const clock = clockVal ? ` (${clockVal}${isOwn ? ' contra' : isPen ? ' pên.' : ''})` : '';
+        const entry = `${name}${clock}`;
+        const teamId = ev.team && String(ev.team.id);
+
+        if (teamId === homeId) homeScorers.push(entry);
+        else if (teamId === awayId) awayScorers.push(entry);
+      });
+    }
+
+    return { home: homeScorers, away: awayScorers };
+  }
+
+  // Enriquece uma partida vinda do /schedule buscando /summary?event=ID (e /scoreboard como fallback)
   async function enrichMatchDetails(match) {
     if (!match || match.source !== 'espn') return match;
     const totalGoals = (match.homeScore || 0) + (match.awayScore || 0);
@@ -1155,31 +1220,52 @@
       (match.scorers && match.scorers.away ? match.scorers.away.length : 0);
     if (existingScorers > 0) return match;
 
-    if (!match.leagueSlug || !match.ymd || !match.eventId) return match;
+    if (!match.leagueSlug || !match.eventId) return match;
 
-    const dayCacheKey = `day_raw_${match.leagueSlug}_${match.ymd}`;
-    let json = memoryCache.get(dayCacheKey);
-    if (!json) {
-      json = await fetchJson(`${BASE_URL}/${match.leagueSlug}/scoreboard?dates=${match.ymd}`);
-      if (json) memoryCache.set(dayCacheKey, json);
+    // 1) Busca direta pelo eventId via /summary (sem problema de fuso horário!)
+    const summaryCacheKey = `summary_${match.leagueSlug}_${match.eventId}`;
+    let summary = memoryCache.get(summaryCacheKey);
+    if (!summary) {
+      summary = await fetchJson(`${BASE_URL}/${match.leagueSlug}/summary?event=${match.eventId}`);
+      if (summary) memoryCache.set(summaryCacheKey, summary);
     }
 
-    if (json && Array.isArray(json.events)) {
-      const ev = json.events.find((e) => String(e.id) === String(match.eventId));
-      if (ev) {
-        const metaInfo = EXTRA_LEAGUE_LABELS[match.leagueSlug] || { category: match.category, label: match.competition };
-        const leagueMeta = { slug: match.leagueSlug, category: metaInfo.category, label: metaInfo.label };
-        const leagueSeasonType = json.leagues && json.leagues[0] && json.leagues[0].season && json.leagues[0].season.type && json.leagues[0].season.type.name;
-        const full = parseEvent(ev, leagueMeta, leagueSeasonType, { skipCompetitionFilter: true });
-        if (full) {
-          if ((full.scorers.home.length + full.scorers.away.length) > 0) {
+    if (summary) {
+      const extracted = extractScorersFromSummary(summary, match);
+      if (extracted.home.length + extracted.away.length > 0) {
+        match.scorers = extracted;
+      }
+
+      const venue = summary.gameInfo && summary.gameInfo.venue;
+      if (venue && venue.fullName && (!match.stadium || match.stadium === 'Estádio não informado')) {
+        const parts = [venue.fullName, venue.address && venue.address.city].filter(Boolean);
+        match.stadium = parts.join(', ');
+      }
+
+      const att = summary.gameInfo && summary.gameInfo.attendance;
+      if (att && match.dateBR && match.fact && !match.fact.includes('público')) {
+        match.fact = `Partida oficial de ${match.competition} disputada em ${match.dateBR} com público de ${Number(att).toLocaleString('pt-BR')} torcedores.`;
+      }
+    }
+
+    // 2) Fallback: se ainda não encontrou artilheiros, tenta /scoreboard na data de Brasília
+    if ((match.scorers.home.length + match.scorers.away.length) === 0 && match.ymd) {
+      const dayCacheKey = `day_raw_${match.leagueSlug}_${match.ymd}`;
+      let json = memoryCache.get(dayCacheKey);
+      if (!json) {
+        json = await fetchJson(`${BASE_URL}/${match.leagueSlug}/scoreboard?dates=${match.ymd}`);
+        if (json) memoryCache.set(dayCacheKey, json);
+      }
+
+      if (json && Array.isArray(json.events)) {
+        const ev = json.events.find((e) => String(e.id) === String(match.eventId));
+        if (ev) {
+          const metaInfo = EXTRA_LEAGUE_LABELS[match.leagueSlug] || { category: match.category, label: match.competition };
+          const leagueMeta = { slug: match.leagueSlug, category: metaInfo.category, label: metaInfo.label };
+          const leagueSeasonType = json.leagues && json.leagues[0] && json.leagues[0].season && json.leagues[0].season.type && json.leagues[0].season.type.name;
+          const full = parseEvent(ev, leagueMeta, leagueSeasonType, { skipCompetitionFilter: true });
+          if (full && (full.scorers.home.length + full.scorers.away.length) > 0) {
             match.scorers = full.scorers;
-          }
-          if (full.stadium && full.stadium !== 'Estádio não informado') {
-            match.stadium = full.stadium;
-          }
-          if (full.fact && full.fact.length > (match.fact || '').length) {
-            match.fact = full.fact;
           }
         }
       }
