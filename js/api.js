@@ -2,7 +2,7 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v17_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v18_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
@@ -424,6 +424,8 @@
     const legSource = notesText.toLowerCase();
 
     const phaseSources = [
+      event.seasonType && event.seasonType.name,
+      event.seasonType && event.seasonType.abbreviation,
       notesText,
       comp.series && comp.series.title,
       comp.stage && comp.stage.name,
@@ -455,6 +457,12 @@
       phase = 'Playoffs';
     } else if (/(?:^|[\s\-_\/])finals?(?:$|[\s\-_\/])/.test(phaseSources)) {
       phase = 'Final';
+    } else if (/third[\s-]?round|3rd[\s-]?round/.test(phaseSources)) {
+      phase = '3ª Fase';
+    } else if (/second[\s-]?round|2nd[\s-]?round/.test(phaseSources)) {
+      phase = '2ª Fase';
+    } else if (/first[\s-]?round|1st[\s-]?round/.test(phaseSources)) {
+      phase = '1ª Fase';
     } else if (/group[\s-]?stage|fase de grupos|group\s+[a-h]\b/.test(phaseSources)) {
       phase = 'Fase de Grupos';
     }
