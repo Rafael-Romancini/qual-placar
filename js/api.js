@@ -2,7 +2,7 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v21_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v22_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
@@ -566,6 +566,8 @@
 
     const homeScorers = [];
     const awayScorers = [];
+    const seenHome = new Set();
+    const seenAway = new Set();
     const details = Array.isArray(comp.details) ? comp.details : [];
 
     details.forEach((d) => {
@@ -578,9 +580,11 @@
       const entry = `${name}${clock}`;
       const teamId = d.team && String(d.team.id);
 
-      if (teamId === String(homeTeam.id)) {
+      if (teamId === String(homeTeam.id) && !seenHome.has(entry)) {
+        seenHome.add(entry);
         homeScorers.push(entry);
-      } else if (teamId === String(awayTeam.id)) {
+      } else if (teamId === String(awayTeam.id) && !seenAway.has(entry)) {
+        seenAway.add(entry);
         awayScorers.push(entry);
       }
     });
@@ -1259,6 +1263,18 @@
   function extractScorersFromSummary(summary, match) {
     const homeScorers = [];
     const awayScorers = [];
+    const seenHome = new Set();
+    const seenAway = new Set();
+
+    function addScorer(teamId, entry, homeId, awayId) {
+      if (teamId === homeId && !seenHome.has(entry)) {
+        seenHome.add(entry);
+        homeScorers.push(entry);
+      } else if (teamId === awayId && !seenAway.has(entry)) {
+        seenAway.add(entry);
+        awayScorers.push(entry);
+      }
+    }
 
     const headerComp = summary && summary.header && summary.header.competitions && summary.header.competitions[0];
     const competitors = (headerComp && headerComp.competitors) || [];
@@ -1280,8 +1296,7 @@
         : '';
       const entry = `${name}${clock}`;
       const teamId = d.team && String(d.team.id);
-      if (teamId === homeId) homeScorers.push(entry);
-      else if (teamId === awayId) awayScorers.push(entry);
+      addScorer(teamId, entry, homeId, awayId);
     });
 
     // 2) Se vazio, extrai de summary.keyEvents (timeline oficial da partida)
@@ -1300,9 +1315,7 @@
         const clock = clockVal ? ` (${clockVal}${isOwn ? ' contra' : isPen ? ' pên.' : ''})` : '';
         const entry = `${name}${clock}`;
         const teamId = ev.team && String(ev.team.id);
-
-        if (teamId === homeId) homeScorers.push(entry);
-        else if (teamId === awayId) awayScorers.push(entry);
+        addScorer(teamId, entry, homeId, awayId);
       });
     }
 
