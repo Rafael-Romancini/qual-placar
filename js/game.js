@@ -1197,18 +1197,47 @@
     return lines.join('\n');
   }
 
-  function shareResult() {
-    const text = buildShareText();
+  function copyToClipboard(text, successMsg) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text)
-        .then(() => showToast('Resultado copiado! 📋'))
-        .catch(() => fallbackCopy(text));
+        .then(() => showToast(successMsg || 'Copiado! 📋'))
+        .catch(() => fallbackCopy(text, successMsg));
     } else {
-      fallbackCopy(text);
+      fallbackCopy(text, successMsg);
     }
   }
 
-  function fallbackCopy(text) {
+  // Usa o seletor nativo de aplicativos no celular (WhatsApp, etc.) e copia no PC como fallback
+  async function shareOrCopy({ title, text, url, clipboardText, toastMsg }) {
+    const sharePayload = {};
+    if (title) sharePayload.title = title;
+    if (text) sharePayload.text = text;
+    if (url) sharePayload.url = url;
+
+    if (navigator.share) {
+      try {
+        await navigator.share(sharePayload);
+        return;
+      } catch (err) {
+        // Se o usuário apenas fechou o menu de compartilhamento, não faz nada
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    copyToClipboard(clipboardText || text || url || '', toastMsg);
+  }
+
+  function shareResult() {
+    const text = buildShareText();
+    shareOrCopy({
+      title: 'Qual Placar?',
+      text,
+      clipboardText: text,
+      toastMsg: 'Resultado copiado! 📋'
+    });
+  }
+
+  function fallbackCopy(text, successMsg) {
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.style.position = 'fixed';
@@ -1217,7 +1246,7 @@
     ta.select();
     try {
       document.execCommand('copy');
-      showToast('Resultado copiado! 📋');
+      showToast(successMsg || 'Resultado copiado! 📋');
     } catch (_) {
       showToast('Não foi possível copiar automaticamente.');
     }
@@ -1471,16 +1500,16 @@
 
     els.btnChallengeCopyLink.addEventListener('click', () => {
       Sound.click();
-      const url = window.location.protocol.startsWith('http')
-        ? getChallengeUrl(state.challenge.seed, false)
-        : `#${state.challenge.seed}`;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(url)
-          .then(() => showToast('Link do Desafio 4× copiado! 🔗'))
-          .catch(() => fallbackCopy(url));
-      } else {
-        fallbackCopy(url);
-      }
+      const isHttp = window.location.protocol.startsWith('http');
+      const url = isHttp ? getChallengeUrl(state.challenge.seed, false) : '';
+      const text = `⚔️ Te desafio nas mesmas 4 partidas do Qual Placar? (#${state.challenge.seed})`;
+      shareOrCopy({
+        title: 'Qual Placar? — Desafio 4×',
+        text,
+        url: url || undefined,
+        clipboardText: url || `#${state.challenge.seed}`,
+        toastMsg: 'Link do Desafio 4× copiado! 🔗'
+      });
     });
 
     els.btnChallengeNew.addEventListener('click', () => {
@@ -1491,13 +1520,12 @@
     els.btnChallengeShare.addEventListener('click', () => {
       Sound.click();
       const text = buildChallengeShareText();
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text)
-          .then(() => showToast('Desafio e link copiados! Envie pro seu amigo ⚔️'))
-          .catch(() => fallbackCopy(text));
-      } else {
-        fallbackCopy(text);
-      }
+      shareOrCopy({
+        title: 'Qual Placar? — Desafio 4×',
+        text,
+        clipboardText: text,
+        toastMsg: 'Desafio e link copiados! Envie pro seu amigo ⚔️'
+      });
     });
 
     els.btnChallengeReplay.addEventListener('click', () => {
