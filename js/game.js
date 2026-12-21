@@ -1231,14 +1231,21 @@
     }
   }
 
-  // Usa o seletor nativo de aplicativos no celular (WhatsApp, etc.) e copia no PC como fallback
+  function isMobileDevice() {
+    if (navigator.userAgentData && typeof navigator.userAgentData.mobile === 'boolean') {
+      return navigator.userAgentData.mobile;
+    }
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  }
+
+  // Usa o seletor nativo de aplicativos APENAS no celular (WhatsApp, etc.); no PC sempre copia direto
   async function shareOrCopy({ title, text, url, clipboardText, toastMsg }) {
     const sharePayload = {};
     if (title) sharePayload.title = title;
     if (text) sharePayload.text = text;
     if (url) sharePayload.url = url;
 
-    if (navigator.share) {
+    if (isMobileDevice() && navigator.share) {
       try {
         await navigator.share(sharePayload);
         return;
