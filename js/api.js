@@ -2,7 +2,7 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v22_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v23_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
@@ -530,6 +530,54 @@
     return dateBR ? `Disputado em ${dateBR}` : 'Partida oficial';
   }
 
+  // Separa gols do jogo de cobranças de disputa de pênaltis quando a ESPN mistura tudo em comp.details
+  function splitMatchAndShootoutScorers(homeList, awayList, homeScore, awayScore, hasShootoutFlag) {
+    const regularHome = [];
+    const regularAway = [];
+    const penHome = [];
+    const penAway = [];
+
+    function processSide(list, expectedGoals, regOut, penOut) {
+      const explicitReg = [];
+      const explicitPen = [];
+
+      list.forEach((item) => {
+        if (item.isShootout) {
+          explicitPen.push(item.cleanName);
+        } else {
+          explicitReg.push(item);
+        }
+      });
+
+      // Se a ESPN marcou cobranças da disputa como penaltyKick comum após o fim (ex: Libertadores sem prorrogação)
+      if (explicitPen.length === 0 && (hasShootoutFlag || explicitReg.length > expectedGoals)) {
+        const overflow = explicitReg.length - expectedGoals;
+        if (overflow > 0) {
+          let moved = 0;
+          // Move de trás para frente as cobranças de pênalti excedentes para a disputa de pênaltis
+          for (let i = explicitReg.length - 1; i >= 0; i--) {
+            if (moved < overflow && explicitReg[i].isPenalty) {
+              explicitPen.unshift(explicitReg[i].cleanName);
+              explicitReg.splice(i, 1);
+              moved += 1;
+            }
+          }
+        }
+      }
+
+      explicitReg.forEach((item) => regOut.push(item.entry));
+      explicitPen.forEach((name) => penOut.push(name));
+    }
+
+    processSide(homeList, homeScore, regularHome, penHome);
+    processSide(awayList, awayScore, regularAway, penAway);
+
+    return {
+      scorers: { home: regularHome, away: regularAway },
+      shootoutScorers: { home: penHome, away: penAway }
+    };
+  }
+
   function parseEvent(event, leagueMeta, leagueSeasonType, options) {
     const comp = event && event.competitions && event.competitions[0];
     if (!comp) return null;
@@ -564,30 +612,43 @@
     const year = Number.isNaN(matchDate.getTime()) ? new Date().getFullYear() : matchDate.getFullYear();
     const dateBR = formatDateBR(event.date || comp.date);
 
-    const homeScorers = [];
-    const awayScorers = [];
+    const rawHomeScorers = [];
+    const rawAwayScorers = [];
     const seenHome = new Set();
     const seenAway = new Set();
     const details = Array.isArray(comp.details) ? comp.details : [];
 
     details.forEach((d) => {
       if (!d || !d.scoringPlay) return;
-      const athlete = d.athletesInvolved && d.athletesInvolved[0];
+      const athlete = (d.participants && d.participants[0] && d.participants[0].athlete) ||
+        (d.athletesInvolved && d.athletesInvolved[0]);
       const name = (athlete && (athlete.displayName || athlete.shortName)) || 'Gol';
       const clock = d.clock && d.clock.displayValue
         ? ` (${d.clock.displayValue}${d.ownGoal ? ' contra' : d.penaltyKick ? ' pên.' : ''})`
         : '';
       const entry = `${name}${clock}`;
       const teamId = d.team && String(d.team.id);
+      const item = {
+        entry,
+        cleanName: name,
+        isShootout: Boolean(d.shootout),
+        isPenalty: Boolean(d.penaltyKick)
+      };
 
       if (teamId === String(homeTeam.id) && !seenHome.has(entry)) {
         seenHome.add(entry);
-        homeScorers.push(entry);
+        rawHomeScorers.push(item);
       } else if (teamId === String(awayTeam.id) && !seenAway.has(entry)) {
         seenAway.add(entry);
-        awayScorers.push(entry);
+        rawAwayScorers.push(item);
       }
     });
+
+    const hasShootout = homeComp.shootoutScore != null || awayComp.shootoutScore != null;
+    const split = splitMatchAndShootoutScorers(rawHomeScorers, rawAwayScorers, homeScore, awayScore, hasShootout);
+    const shootoutScore = hasShootout
+      ? { home: parseInt(homeComp.shootoutScore, 10) || 0, away: parseInt(awayComp.shootoutScore, 10) || 0 }
+      : null;
 
     // Não exibimos aviso de pênaltis/prorrogação para não entregar que houve empate
     const note = '';
@@ -635,10 +696,9 @@
       },
       homeScore,
       awayScore,
-      scorers: {
-        home: homeScorers,
-        away: awayScorers
-      },
+      scorers: split.scorers,
+      shootoutScorers: split.shootoutScorers,
+      shootoutScore,
       fact
     };
 
@@ -1259,20 +1319,20 @@
     return { seed: cleanSeed, matches: fallbackSet, source: 'offline' };
   }
 
-  // Extrai artilheiros do endpoint /summary?event=ID (funciona para qualquer fuso e qualquer ano)
+  // Extrai artilheiros (separando disputa de pênaltis) do endpoint /summary?event=ID
   function extractScorersFromSummary(summary, match) {
-    const homeScorers = [];
-    const awayScorers = [];
+    const rawHome = [];
+    const rawAway = [];
     const seenHome = new Set();
     const seenAway = new Set();
 
-    function addScorer(teamId, entry, homeId, awayId) {
-      if (teamId === homeId && !seenHome.has(entry)) {
-        seenHome.add(entry);
-        homeScorers.push(entry);
-      } else if (teamId === awayId && !seenAway.has(entry)) {
-        seenAway.add(entry);
-        awayScorers.push(entry);
+    function addItem(teamId, item, homeId, awayId) {
+      if (teamId === homeId && !seenHome.has(item.entry)) {
+        seenHome.add(item.entry);
+        rawHome.push(item);
+      } else if (teamId === awayId && !seenAway.has(item.entry)) {
+        seenAway.add(item.entry);
+        rawAway.push(item);
       }
     }
 
@@ -1282,12 +1342,15 @@
     const awayComp = competitors.find((c) => c.homeAway === 'away');
     const homeId = (homeComp && homeComp.team && String(homeComp.team.id)) || match.homeTeamId || '';
     const awayId = (awayComp && awayComp.team && String(awayComp.team.id)) || match.awayTeamId || '';
+    const hasShootout = Boolean(homeComp && awayComp && (homeComp.shootoutScore != null || awayComp.shootoutScore != null));
+    const shootoutScore = hasShootout
+      ? { home: parseInt(homeComp.shootoutScore, 10) || 0, away: parseInt(awayComp.shootoutScore, 10) || 0 }
+      : null;
 
-    // 1) Tenta header.competitions[0].details (usa participants[0].athlete no /summary e athletesInvolved[0] no /scoreboard)
+    // 1) Tenta header.competitions[0].details
     const details = (headerComp && Array.isArray(headerComp.details)) ? headerComp.details : [];
     details.forEach((d) => {
       if (!d || !d.scoringPlay) return;
-      if (d.shootout) return;
       const athlete = (d.participants && d.participants[0] && d.participants[0].athlete) ||
         (d.athletesInvolved && d.athletesInvolved[0]);
       const name = (athlete && (athlete.displayName || athlete.shortName)) || 'Gol';
@@ -1296,15 +1359,20 @@
         : '';
       const entry = `${name}${clock}`;
       const teamId = d.team && String(d.team.id);
-      addScorer(teamId, entry, homeId, awayId);
+      addItem(teamId, {
+        entry,
+        cleanName: name,
+        isShootout: Boolean(d.shootout),
+        isPenalty: Boolean(d.penaltyKick)
+      }, homeId, awayId);
     });
 
-    // 2) Se vazio, extrai de summary.keyEvents (timeline oficial da partida)
-    if (homeScorers.length === 0 && awayScorers.length === 0 && Array.isArray(summary && summary.keyEvents)) {
+    // 2) Se vazio, extrai de summary.keyEvents
+    if (rawHome.length === 0 && rawAway.length === 0 && Array.isArray(summary && summary.keyEvents)) {
       summary.keyEvents.forEach((ev) => {
         if (!ev || !ev.scoringPlay) return;
         const typeText = ((ev.type && ev.type.text) || '').toLowerCase();
-        if (typeText.includes('shootout') || (ev.period && ev.period.number === 5)) return;
+        const isShootout = Boolean(ev.shootout) || typeText.includes('shootout') || (ev.period && ev.period.number === 5);
 
         const participant = ev.participants && ev.participants[0];
         const athlete = participant && participant.athlete;
@@ -1315,11 +1383,21 @@
         const clock = clockVal ? ` (${clockVal}${isOwn ? ' contra' : isPen ? ' pên.' : ''})` : '';
         const entry = `${name}${clock}`;
         const teamId = ev.team && String(ev.team.id);
-        addScorer(teamId, entry, homeId, awayId);
+        addItem(teamId, {
+          entry,
+          cleanName: name,
+          isShootout,
+          isPenalty: isPen
+        }, homeId, awayId);
       });
     }
 
-    return { home: homeScorers, away: awayScorers };
+    const split = splitMatchAndShootoutScorers(rawHome, rawAway, match.homeScore || 0, match.awayScore || 0, hasShootout);
+    return {
+      scorers: split.scorers,
+      shootoutScorers: split.shootoutScorers,
+      shootoutScore
+    };
   }
 
   // Enriquece uma partida vinda do /schedule buscando /summary?event=ID (e /scoreboard como fallback)
@@ -1344,8 +1422,14 @@
 
     if (summary) {
       const extracted = extractScorersFromSummary(summary, match);
-      if (extracted.home.length + extracted.away.length > 0) {
-        match.scorers = extracted;
+      if (extracted.scorers.home.length + extracted.scorers.away.length > 0) {
+        match.scorers = extracted.scorers;
+      }
+      if (extracted.shootoutScorers.home.length + extracted.shootoutScorers.away.length > 0) {
+        match.shootoutScorers = extracted.shootoutScorers;
+      }
+      if (extracted.shootoutScore) {
+        match.shootoutScore = extracted.shootoutScore;
       }
 
       const venue = summary.gameInfo && summary.gameInfo.venue;

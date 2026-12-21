@@ -1,7 +1,7 @@
 (function (global) {
   'use strict';
 
-  const MAX_ATTEMPTS = 5;
+  const MAX_ATTEMPTS = 4;
   const LAUNCH_DATE_UTC = Date.UTC(2026, 11, 9); // 09/12/2026 = Desafio #1
 
   const { Api, Storage, Sound } = global.QualPlacar;
@@ -115,6 +115,10 @@
     els.scorersAwayTitle = document.getElementById('scorers-away-title');
     els.scorersHomeList = document.getElementById('scorers-home-list');
     els.scorersAwayList = document.getElementById('scorers-away-list');
+    els.shootoutSection = document.getElementById('shootout-section');
+    els.shootoutTitle = document.getElementById('shootout-title');
+    els.shootoutHomeList = document.getElementById('shootout-home-list');
+    els.shootoutAwayList = document.getElementById('shootout-away-list');
     els.dailyCountdown = document.getElementById('daily-countdown');
     els.countdownTimer = document.getElementById('countdown-timer');
     els.btnShare = document.getElementById('btn-share');
@@ -293,27 +297,24 @@
     return [
       {
         icon: '🏟️',
-        label: 'Estádio:',
+        label: 'Estádio & Contexto',
         text: match.stadium,
+        subText: match.fact,
         unlockText: 'Desbloqueia após o 1º erro'
       },
       {
-        icon: '📜',
-        label: 'Contexto do jogo:',
-        text: match.fact,
+        icon: '👟',
+        label: scorerNames.length > 0 || totalGoals === 0 ? 'Balançaram as redes' : 'Desfecho',
+        text: scorersText,
+        subText: '',
         unlockText: 'Desbloqueia após o 2º erro'
       },
       {
-        icon: '👟',
-        label: scorerNames.length > 0 || totalGoals === 0 ? 'Balançaram as redes:' : 'Desfecho:',
-        text: scorersText,
-        unlockText: 'Desbloqueia após o 3º erro'
-      },
-      {
         icon: '⚽',
-        label: 'Panorama de gols:',
+        label: 'Panorama de gols',
         text: totalHint,
-        unlockText: 'Desbloqueia após o 4º erro'
+        subText: '',
+        unlockText: 'Desbloqueia após o 3º erro'
       }
     ];
   }
@@ -660,12 +661,12 @@
     }
 
     els.challengeSummaryList.innerHTML = ch.matches.map((m, idx) => {
-      const res = ch.results[idx] || { won: false, attempts: 5, points: 0 };
+      const res = ch.results[idx] || { won: false, attempts: MAX_ATTEMPTS, points: 0 };
       const diff = m.difficulty || Api.computeDifficulty(m);
       const rightClass = res.won ? 'win' : 'loss';
       const rightText = res.won
-        ? `✅ ${res.attempts}/5 • +${res.points} pts`
-        : '❌ X/5 • 0 pts';
+        ? `✅ ${res.attempts}/${MAX_ATTEMPTS} • +${res.points} pts`
+        : `❌ X/${MAX_ATTEMPTS} • 0 pts`;
       return `
         <div class="challenge-summary-item">
           <div class="challenge-summary-match">
@@ -692,7 +693,7 @@
       const res = ch.results[idx];
       const diff = m.difficulty || Api.computeDifficulty(m);
       if (res) {
-        const status = res.won ? `✅ (${res.attempts}/5 • +${res.points} pts)` : '❌ (X/5 • 0 pts)';
+        const status = res.won ? `✅ (${res.attempts}/${MAX_ATTEMPTS} • +${res.points} pts)` : `❌ (X/${MAX_ATTEMPTS} • 0 pts)`;
         lines.push(`${diff.icon} ${diff.label}: ${status}`);
       }
     });
@@ -972,12 +973,14 @@
     els.hintsList.innerHTML = hints.map((hint, idx) => {
       const unlocked = idx < unlockedCount;
       if (unlocked) {
+        const subHtml = hint.subText ? `<span class="hint-sub-text">${hint.subText}</span>` : '';
         return `
           <div class="hint-item unlocked">
             <span class="hint-icon">${hint.icon}</span>
-            <div>
+            <div class="hint-content">
               <span class="hint-label">${hint.label}</span>
-              <span>${hint.text}</span>
+              <span class="hint-main-text">${hint.text}</span>
+              ${subHtml}
             </div>
           </div>
         `;
@@ -985,16 +988,18 @@
       return `
         <div class="hint-item locked">
           <span class="hint-icon">🔒</span>
-          <div>${hint.unlockText}</div>
+          <div class="hint-content">
+            <span>${hint.unlockText}</span>
+          </div>
         </div>
       `;
     }).join('');
   }
 
-  // Cada tentativa errada reduz 20% dos pontos da partida (100% -> 80% -> 60% -> 40% -> 20%)
+  // Cada tentativa errada reduz 25% dos pontos da partida (100% -> 75% -> 50% -> 25%)
   function calculateEarnedPoints(match, attemptsUsed) {
     const diff = match.difficulty || Api.computeDifficulty(match);
-    const multipliers = [1.0, 0.8, 0.6, 0.4, 0.2];
+    const multipliers = [1.0, 0.75, 0.5, 0.25];
     const mult = multipliers[Math.min(Math.max(attemptsUsed - 1, 0), multipliers.length - 1)];
     return Math.round(diff.basePoints * mult);
   }
@@ -1033,6 +1038,25 @@
     els.scorersAwayList.innerHTML = match.scorers.away.length
       ? match.scorers.away.map((s) => `<li>⚽ ${s}</li>`).join('')
       : `<li class="no-goals">${match.awayScore === 0 ? 'Sem gols' : 'Artilheiros indisponíveis'}</li>`;
+
+    // Divisão separada para Disputa de Pênaltis quando houver
+    const penHome = (match.shootoutScorers && match.shootoutScorers.home) || [];
+    const penAway = (match.shootoutScorers && match.shootoutScorers.away) || [];
+    if (penHome.length > 0 || penAway.length > 0) {
+      const scoreText = match.shootoutScore
+        ? ` (${match.shootoutScore.home} × ${match.shootoutScore.away})`
+        : ` (${penHome.length} × ${penAway.length})`;
+      els.shootoutTitle.textContent = `🎯 Disputa de Pênaltis${scoreText}`;
+      els.shootoutHomeList.innerHTML = penHome.length
+        ? penHome.map((s) => `<li>🎯 ${s}</li>`).join('')
+        : '<li class="no-goals">—</li>';
+      els.shootoutAwayList.innerHTML = penAway.length
+        ? penAway.map((s) => `<li>🎯 ${s}</li>`).join('')
+        : '<li class="no-goals">—</li>';
+      els.shootoutSection.classList.remove('hidden');
+    } else {
+      els.shootoutSection.classList.add('hidden');
+    }
 
     if (state.mode === 'daily') {
       if (state.isArchiveDay) {
@@ -1153,7 +1177,7 @@
         freeStats.won = (freeStats.won || 0) + 1;
         freeStats.streak += 1;
         freeStats.totalPoints = (freeStats.totalPoints || 0) + earned;
-        const idx = Math.min(Math.max(state.guesses.length - 1, 0), 4);
+        const idx = Math.min(Math.max(state.guesses.length - 1, 0), MAX_ATTEMPTS - 1);
         freeStats.distribution[idx] = (freeStats.distribution[idx] || 0) + 1;
         if (freeStats.streak > freeStats.bestStreak) {
           freeStats.bestStreak = freeStats.streak;
@@ -1315,8 +1339,10 @@
     const combinedPoints = (dailyStats.totalPoints || 0) + (freeStats.totalPoints || 0);
     els.statTotalPoints.textContent = `${combinedPoints.toLocaleString('pt-BR')} pts`;
 
-    const maxVal = Math.max(1, ...active.distribution);
-    els.statsDist.innerHTML = active.distribution.map((count, idx) => {
+    const dist = (active.distribution || [0, 0, 0, 0]).slice(0, MAX_ATTEMPTS);
+    while (dist.length < MAX_ATTEMPTS) dist.push(0);
+    const maxVal = Math.max(1, ...dist);
+    els.statsDist.innerHTML = dist.map((count, idx) => {
       const pct = count > 0 ? Math.max(12, Math.round((count / maxVal) * 100)) : 8;
       const zeroClass = count === 0 ? 'zero' : '';
       return `
@@ -1441,7 +1467,7 @@
         const wrongCount = state.guesses.filter(
           (g) => !(g.home === match.homeScore && g.away === match.awayScore)
         ).length;
-        state.seenHintsCount = Math.min(wrongCount, 4);
+        state.seenHintsCount = Math.min(wrongCount, 3);
       }
       Sound.click();
       renderHints();

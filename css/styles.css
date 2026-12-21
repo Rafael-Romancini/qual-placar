@@ -1350,41 +1350,73 @@ input {
 .hints-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .hint-item {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 11px;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 13px;
   border: 1px solid var(--border);
-  background: rgba(7, 13, 18, 0.45);
+  background: rgba(7, 13, 18, 0.5);
   font-size: 0.86rem;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .hint-item.unlocked {
-  background: rgba(16, 185, 129, 0.08);
-  border-color: rgba(16, 185, 129, 0.28);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(13, 27, 38, 0.72));
+  border-color: rgba(16, 185, 129, 0.34);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
   animation: fadeSlide 0.3s ease;
 }
 
 .hint-item.locked {
   color: var(--text-dim);
+  align-items: center;
 }
 
 .hint-icon {
-  font-size: 1rem;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-size: 1.05rem;
   flex-shrink: 0;
-  margin-top: 1px;
+}
+
+.hint-item.unlocked .hint-icon {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.38);
+}
+
+.hint-content {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
 }
 
 .hint-label {
-  font-weight: 700;
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   color: #6ee7b7;
-  margin-right: 4px;
+}
+
+.hint-main-text {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.hint-sub-text {
+  color: var(--text-muted);
+  font-size: 0.8rem;
 }
 
 /* Result Card */
@@ -1426,14 +1458,50 @@ input {
   text-align: center;
 }
 
-.scorers-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+.scorers-box {
   background: rgba(7, 13, 18, 0.5);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scorers-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.shootout-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shootout-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #fcd34d;
+}
+
+.shootout-divider::before,
+.shootout-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(245, 158, 11, 0.28);
+}
+
+.shootout-grid .scorers-list li {
+  color: var(--text-muted);
+  font-size: 0.78rem;
 }
 
 .scorers-col h4 {

@@ -108,15 +108,15 @@
           stateClass = 'cal-played';
           const guessesCount = Array.isArray(saved.guesses) ? saved.guesses.length : 0;
           badge = saved.status === 'won'
-            ? `<span class="cal-meta cal-meta-win">✓ ${guessesCount}/5</span>`
-            : '<span class="cal-meta cal-meta-loss">✕ X/5</span>';
+            ? `<span class="cal-meta cal-meta-win">✓ ${guessesCount}/4</span>`
+            : '<span class="cal-meta cal-meta-loss">✕ X/4</span>';
           titleText = saved.status === 'won'
-            ? `Desafio #${dayNum} concluído (Acertou em ${guessesCount}/5)`
+            ? `Desafio #${dayNum} concluído (Acertou em ${guessesCount}/4)`
             : `Desafio #${dayNum} já jogado`;
         } else if (saved && saved.status === 'playing' && Array.isArray(saved.guesses) && saved.guesses.length > 0) {
           stateClass = 'cal-progress';
-          badge = `<span class="cal-meta">${saved.guesses.length}/5</span>`;
-          titleText = `Continuar desafio #${dayNum} (${saved.guesses.length}/5 tentativas)`;
+          badge = `<span class="cal-meta">${saved.guesses.length}/4</span>`;
+          titleText = `Continuar desafio #${dayNum} (${saved.guesses.length}/4 tentativas)`;
         }
 
         const todayClass = isToday ? ' cal-today' : '';

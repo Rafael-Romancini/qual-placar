@@ -79,7 +79,7 @@
 
     if (won) {
       stats.won += 1;
-      const idx = Math.min(Math.max(attemptsUsed - 1, 0), 4);
+      const idx = Math.min(Math.max(attemptsUsed - 1, 0), 3);
       stats.distribution[idx] = (stats.distribution[idx] || 0) + 1;
     }
 
