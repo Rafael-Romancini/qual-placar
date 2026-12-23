@@ -2,12 +2,13 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v23_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v24_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
   const usedDatesByLeague = new Map();
   const usedSeasonsByClub = new Map();
+  const usedClassicSlots = new Set();
 
   const LEAGUES = [
     { slug: 'bra.1', category: 'brasil', label: 'Brasileirão Série A' },
@@ -51,6 +52,37 @@
     { key: 'juventus', name: 'Juventus', code: 'JUV', espnId: '111', logo: espnLogoUrl('111'), group: 'europa', league: 'ita.1', extraLeagues: ['uefa.champions'], matchTerms: ['juventus'], primary: '#F5F5F5', secondary: '#111111', text: '#111111' },
     { key: 'inter-milan', name: 'Inter de Milão', code: 'INT', espnId: '110', logo: espnLogoUrl('110'), group: 'europa', league: 'ita.1', extraLeagues: ['uefa.champions'], matchTerms: ['inter milan', 'internazionale', 'inter'], primary: '#010E80', secondary: '#111111', text: '#FFFFFF' },
     { key: 'psg', name: 'PSG', code: 'PSG', espnId: '160', logo: espnLogoUrl('160'), group: 'europa', league: 'fra.1', extraLeagues: ['uefa.champions'], matchTerms: ['paris saint-germain', 'paris saint germain', 'paris sg', 'psg'], primary: '#004170', secondary: '#DA291C', text: '#FFFFFF' }
+  ];
+
+  // Clássicos oficiais (Brasil + Europa) para a categoria "🔥 Clássicos" do Modo Livre
+  const CLASSIC_RIVALRIES = [
+    // Brasil
+    { id: 'grenal', name: 'Gre-Nal', teamA: ['gremio'], teamB: ['internacional'], espnId: '6273', leagues: ['bra.1', 'bra.copa_do_brazil', 'conmebol.libertadores'] },
+    { id: 'mineiro', name: 'Clássico Mineiro', teamA: ['atletico mineiro', 'atletico-mg', 'atletico mg'], teamB: ['cruzeiro'], espnId: '2022', leagues: ['bra.1', 'bra.copa_do_brazil'] },
+    { id: 'derby-paulista', name: 'Derby Paulista', teamA: ['corinthians'], teamB: ['palmeiras'], espnId: '2029', leagues: ['bra.1', 'bra.copa_do_brazil'] },
+    { id: 'majestoso', name: 'Majestoso', teamA: ['corinthians'], teamB: ['sao paulo'], espnId: '2026', leagues: ['bra.1', 'bra.copa_do_brazil'] },
+    { id: 'choque-rei', name: 'Choque-Rei', teamA: ['palmeiras'], teamB: ['sao paulo'], espnId: '2029', leagues: ['bra.1', 'bra.copa_do_brazil', 'conmebol.libertadores'] },
+    { id: 'alvinegro-sp', name: 'Clássico Alvinegro', teamA: ['corinthians'], teamB: ['santos'], espnId: '874', leagues: ['bra.1', 'bra.copa_do_brazil'] },
+    { id: 'san-sao', name: 'San-São', teamA: ['santos'], teamB: ['sao paulo'], espnId: '2026', leagues: ['bra.1', 'bra.copa_do_brazil'] },
+    { id: 'saudade', name: 'Clássico da Saudade', teamA: ['palmeiras'], teamB: ['santos'], espnId: '2029', leagues: ['bra.1', 'bra.copa_do_brazil', 'conmebol.libertadores'] },
+    { id: 'fla-flu', name: 'Fla-Flu', teamA: ['flamengo'], teamB: ['fluminense'], espnId: '819', leagues: ['bra.1', 'bra.copa_do_brazil', 'conmebol.libertadores'] },
+    { id: 'milhoes', name: 'Clássico dos Milhões', teamA: ['flamengo'], teamB: ['vasco'], espnId: '819', leagues: ['bra.1', 'bra.copa_do_brazil'] },
+    { id: 'rivalidade-rj', name: 'Clássico da Rivalidade', teamA: ['flamengo'], teamB: ['botafogo'], espnId: '819', leagues: ['bra.1', 'bra.copa_do_brazil'] },
+    { id: 'vovo', name: 'Clássico Vovô', teamA: ['botafogo'], teamB: ['fluminense'], espnId: '3445', leagues: ['bra.1', 'bra.copa_do_brazil'] },
+    { id: 'gigantes-rj', name: 'Clássico dos Gigantes', teamA: ['fluminense'], teamB: ['vasco'], espnId: '3445', leagues: ['bra.1', 'bra.copa_do_brazil'] },
+    { id: 'amizade-rj', name: 'Clássico da Amizade', teamA: ['botafogo'], teamB: ['vasco'], espnId: '6086', leagues: ['bra.1', 'bra.copa_do_brazil'] },
+
+    // Internacionais
+    { id: 'el-clasico', name: 'El Clásico', teamA: ['real madrid'], teamB: ['barcelona'], espnId: '86', leagues: ['esp.1', 'uefa.champions'] },
+    { id: 'derbi-madri', name: 'Dérbi de Madri', teamA: ['real madrid'], teamB: ['atletico madrid', 'atletico de madrid'], espnId: '86', leagues: ['esp.1', 'uefa.champions'] },
+    { id: 'north-west', name: 'North West Derby', teamA: ['liverpool'], teamB: ['manchester united', 'man united', 'man utd'], espnId: '364', leagues: ['eng.1'] },
+    { id: 'manchester-derby', name: 'Manchester Derby', teamA: ['manchester city', 'man city'], teamB: ['manchester united', 'man united', 'man utd'], espnId: '382', leagues: ['eng.1'] },
+    { id: 'north-london', name: 'North London Derby', teamA: ['arsenal'], teamB: ['tottenham'], espnId: '359', leagues: ['eng.1'] },
+    { id: 'london-derby', name: 'London Derby', teamA: ['arsenal'], teamB: ['chelsea'], espnId: '359', leagues: ['eng.1'] },
+    { id: 'der-klassiker', name: 'Der Klassiker', teamA: ['bayern'], teamB: ['dortmund'], espnId: '132', leagues: ['ger.1', 'uefa.champions'] },
+    { id: 'madonnina', name: 'Derby della Madonnina', teamA: ['inter milan', 'internazionale', 'inter'], teamB: ['ac milan', 'milan'], espnId: '110', leagues: ['ita.1', 'uefa.champions'] },
+    { id: 'derby-ditalia', name: "Derby d'Italia", teamA: ['juventus'], teamB: ['inter milan', 'internazionale', 'inter'], espnId: '111', leagues: ['ita.1'] },
+    { id: 'le-classique', name: 'Le Classique', teamA: ['paris saint-germain', 'paris saint germain', 'paris sg', 'psg'], teamB: ['marseille'], espnId: '160', leagues: ['fra.1'] }
   ];
 
   const EXTRA_LEAGUE_LABELS = {
@@ -923,8 +955,118 @@
     return collected;
   }
 
+  function matchesAnyTerm(teamName, terms) {
+    const n = normalizeTeamName(teamName);
+    if (!n) return false;
+    return terms.some((t) => {
+      if (t === 'santos') return n === 'santos' || n === 'santos fc';
+      if (t === 'inter') return n === 'inter' || n === 'inter milan' || n === 'internazionale';
+      if (t === 'milan') return n === 'milan' || n === 'ac milan';
+      return n.includes(t);
+    });
+  }
+
+  function findClassicRivalry(homeName, awayName) {
+    for (const r of CLASSIC_RIVALRIES) {
+      const aHome = matchesAnyTerm(homeName, r.teamA) && matchesAnyTerm(awayName, r.teamB);
+      const bHome = matchesAnyTerm(homeName, r.teamB) && matchesAnyTerm(awayName, r.teamA);
+      if (aHome || bHome) return r;
+    }
+    return null;
+  }
+
+  // MODO LIVRE — 🔥 Clássicos: busca apenas confrontos diretos entre grandes rivais na API da ESPN
+  async function getClassicMatches(forceMore) {
+    const cacheKey = 'classic_matches_pool';
+    const cached = readSessionCache(cacheKey) || [];
+    if (!forceMore && cached.length > 0) {
+      return { matches: cached, source: 'espn' };
+    }
+
+    const collected = cached.slice();
+    const seenIds = new Set(collected.map((m) => m.id));
+    const seasons = [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019];
+
+    // Monta pares (clássico + temporada) ainda não consultados para garantir variedade
+    const allSlots = [];
+    CLASSIC_RIVALRIES.forEach((r) => {
+      seasons.forEach((season) => {
+        const key = `${r.id}_${season}`;
+        if (!usedClassicSlots.has(key)) {
+          allSlots.push({ key, rivalry: r, season });
+        }
+      });
+    });
+
+    if (allSlots.length === 0) {
+      usedClassicSlots.clear();
+      CLASSIC_RIVALRIES.forEach((r) => {
+        seasons.forEach((season) => allSlots.push({ key: `${r.id}_${season}`, rivalry: r, season }));
+      });
+    }
+
+    // Mistura clássicos brasileiros e internacionais no lote
+    const batch = shuffleCopy(allSlots).slice(0, 8);
+    batch.forEach((slot) => usedClassicSlots.add(slot.key));
+
+    const requests = [];
+    batch.forEach(({ rivalry, season }) => {
+      const slug = rivalry.leagues[0]; // Liga principal garante 2 clássicos por temporada (turno e returno)
+      const metaInfo = EXTRA_LEAGUE_LABELS[slug] || { category: 'brasil', label: slug };
+      const leagueMeta = { slug, category: metaInfo.category, label: metaInfo.label };
+      requests.push(
+        fetchJson(`${BASE_URL}/${slug}/teams/${rivalry.espnId}/schedule?season=${season}`)
+          .then((json) => ({ json, leagueMeta, rivalry }))
+      );
+    });
+
+    const payloads = await Promise.all(requests);
+    payloads.forEach(({ json, leagueMeta, rivalry }) => {
+      if (!json || !Array.isArray(json.events)) return;
+      const leagueSeasonType = json.league && json.league.season && json.league.season.type && json.league.season.type.name;
+      json.events.forEach((ev) => {
+        const parsed = parseEvent(ev, leagueMeta, leagueSeasonType, { skipCompetitionFilter: true });
+        if (!parsed || seenIds.has(parsed.id)) return;
+        const matched = findClassicRivalry(parsed.home.name, parsed.away.name);
+        if (matched && matched.id === rivalry.id) {
+          parsed.derbyName = rivalry.name;
+          parsed.stage = `🔥 ${rivalry.name} • ${parsed.stage}`;
+          seenIds.add(parsed.id);
+          collected.push(parsed);
+        }
+      });
+    });
+
+    if (collected.length > 0) {
+      writeSessionCache(cacheKey, collected);
+      return { matches: collected, source: 'espn' };
+    }
+
+    // Fallback offline: apenas os clássicos reais da base local
+    const fallbackClassics = (global.QualPlacar.MATCHES || [])
+      .filter((m) => Boolean(findClassicRivalry(m.home.name, m.away.name)))
+      .map((m) => {
+        const r = findClassicRivalry(m.home.name, m.away.name);
+        return {
+          ...m,
+          derbyName: r ? r.name : '',
+          stage: r ? `🔥 ${r.name} • ${m.stage}` : m.stage,
+          difficulty: m.difficulty || computeDifficulty(m)
+        };
+      });
+
+    return {
+      matches: fallbackClassics,
+      source: 'offline'
+    };
+  }
+
   // MODO LIVRE: chama a API das 5 competições (ou da competição filtrada)
   async function getMatchesByCategory(category, forceMore) {
+    if (category === 'classicos') {
+      return getClassicMatches(Boolean(forceMore));
+    }
+
     const targetLeagues = category === 'all'
       ? LEAGUES
       : LEAGUES.filter((l) => l.category === category);
