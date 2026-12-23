@@ -2,7 +2,7 @@
   'use strict';
 
   const BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-  const CACHE_PREFIX = 'qualplacar_espn_cache_v24_';
+  const CACHE_PREFIX = 'qualplacar_espn_cache_v25_';
   const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 horas
 
   const memoryCache = new Map();
@@ -82,7 +82,22 @@
     { id: 'der-klassiker', name: 'Der Klassiker', teamA: ['bayern'], teamB: ['dortmund'], espnId: '132', leagues: ['ger.1', 'uefa.champions'] },
     { id: 'madonnina', name: 'Derby della Madonnina', teamA: ['inter milan', 'internazionale', 'inter'], teamB: ['ac milan', 'milan'], espnId: '110', leagues: ['ita.1', 'uefa.champions'] },
     { id: 'derby-ditalia', name: "Derby d'Italia", teamA: ['juventus'], teamB: ['inter milan', 'internazionale', 'inter'], espnId: '111', leagues: ['ita.1'] },
-    { id: 'le-classique', name: 'Le Classique', teamA: ['paris saint-germain', 'paris saint germain', 'paris sg', 'psg'], teamB: ['marseille'], espnId: '160', leagues: ['fra.1'] }
+    { id: 'le-classique', name: 'Le Classique', teamA: ['paris saint-germain', 'paris saint germain', 'paris sg', 'psg'], teamB: ['marseille'], espnId: '160', leagues: ['fra.1'] },
+    {
+      id: 'brasil-argentina',
+      name: 'Superclássico das Américas',
+      teamA: ['brazil', 'brasil'],
+      teamB: ['argentina'],
+      fixedDates: [
+        { slug: 'fifa.worldq.conmebol', date: '20250325' },
+        { slug: 'fifa.worldq.conmebol', date: '20231121' },
+        { slug: 'fifa.worldq.conmebol', date: '20211116' },
+        { slug: 'conmebol.america', date: '20210710' },
+        { slug: 'conmebol.america', date: '20190702' },
+        { slug: 'fifa.friendly', date: '20191115' },
+        { slug: 'fifa.friendly', date: '20181016' }
+      ]
+    }
   ];
 
   const EXTRA_LEAGUE_LABELS = {
@@ -90,6 +105,9 @@
     'bra.2': { category: 'brasil', label: 'Brasileirão Série B' },
     'bra.copa_do_brazil': { category: 'copabr', label: 'Copa do Brasil' },
     'conmebol.libertadores': { category: 'libertadores', label: 'Copa Libertadores' },
+    'conmebol.america': { category: 'copa', label: 'Copa América' },
+    'fifa.worldq.conmebol': { category: 'copa', label: 'Eliminatórias da Copa' },
+    'fifa.friendly': { category: 'copa', label: 'Amistoso Internacional' },
     'uefa.champions': { category: 'champions', label: 'Champions League' },
     'esp.1': { category: 'europa', label: 'La Liga' },
     'eng.1': { category: 'europa', label: 'Premier League' },
@@ -987,22 +1005,32 @@
     const seenIds = new Set(collected.map((m) => m.id));
     const seasons = [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019];
 
-    // Monta pares (clássico + temporada) ainda não consultados para garantir variedade
+    // Monta pares (clássico + temporada/data) ainda não consultados para garantir variedade
     const allSlots = [];
-    CLASSIC_RIVALRIES.forEach((r) => {
-      seasons.forEach((season) => {
-        const key = `${r.id}_${season}`;
-        if (!usedClassicSlots.has(key)) {
-          allSlots.push({ key, rivalry: r, season });
+    function pushAllSlots() {
+      CLASSIC_RIVALRIES.forEach((r) => {
+        if (Array.isArray(r.fixedDates)) {
+          r.fixedDates.forEach((fd) => {
+            const key = `${r.id}_${fd.date}`;
+            if (!usedClassicSlots.has(key)) {
+              allSlots.push({ key, rivalry: r, fixedDate: fd });
+            }
+          });
+        } else {
+          seasons.forEach((season) => {
+            const key = `${r.id}_${season}`;
+            if (!usedClassicSlots.has(key)) {
+              allSlots.push({ key, rivalry: r, season });
+            }
+          });
         }
       });
-    });
+    }
 
+    pushAllSlots();
     if (allSlots.length === 0) {
       usedClassicSlots.clear();
-      CLASSIC_RIVALRIES.forEach((r) => {
-        seasons.forEach((season) => allSlots.push({ key: `${r.id}_${season}`, rivalry: r, season }));
-      });
+      pushAllSlots();
     }
 
     // Mistura clássicos brasileiros e internacionais no lote
@@ -1010,14 +1038,24 @@
     batch.forEach((slot) => usedClassicSlots.add(slot.key));
 
     const requests = [];
-    batch.forEach(({ rivalry, season }) => {
-      const slug = rivalry.leagues[0]; // Liga principal garante 2 clássicos por temporada (turno e returno)
-      const metaInfo = EXTRA_LEAGUE_LABELS[slug] || { category: 'brasil', label: slug };
-      const leagueMeta = { slug, category: metaInfo.category, label: metaInfo.label };
-      requests.push(
-        fetchJson(`${BASE_URL}/${slug}/teams/${rivalry.espnId}/schedule?season=${season}`)
-          .then((json) => ({ json, leagueMeta, rivalry }))
-      );
+    batch.forEach((slot) => {
+      const { rivalry, season, fixedDate } = slot;
+      if (fixedDate) {
+        const metaInfo = EXTRA_LEAGUE_LABELS[fixedDate.slug] || { category: 'copa', label: 'Seleções' };
+        const leagueMeta = { slug: fixedDate.slug, category: metaInfo.category, label: metaInfo.label };
+        requests.push(
+          fetchJson(`${BASE_URL}/${fixedDate.slug}/scoreboard?dates=${fixedDate.date}`)
+            .then((json) => ({ json, leagueMeta, rivalry }))
+        );
+      } else {
+        const slug = rivalry.leagues[0]; // Liga principal garante 2 clássicos por temporada (turno e returno)
+        const metaInfo = EXTRA_LEAGUE_LABELS[slug] || { category: 'brasil', label: slug };
+        const leagueMeta = { slug, category: metaInfo.category, label: metaInfo.label };
+        requests.push(
+          fetchJson(`${BASE_URL}/${slug}/teams/${rivalry.espnId}/schedule?season=${season}`)
+            .then((json) => ({ json, leagueMeta, rivalry }))
+        );
+      }
     });
 
     const payloads = await Promise.all(requests);
